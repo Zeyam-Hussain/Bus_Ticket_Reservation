@@ -5,6 +5,7 @@ include_once '../../config/database.php';
 include_once '../../config/validate_token.php';
 include_once '../../config/pricing.php';
 include_once '../../config/support.php';
+include_once '../../config/complaints.php';
 
 set_time_limit(120);
 
@@ -41,15 +42,60 @@ try {
         exit();
     }
 
-    $intents = support_intents($message);
+    $intents = support_intents($message, $history);
+    $draft = complaint_get_draft($db, $uid);
+    $activeDraft = $draft['draft_id'] !== null && $draft['state'] !== 'SUBMITTED';
+
+    if ($activeDraft) {
+        $db->prepare("DELETE FROM complaint_drafts WHERE user_id = :u")->execute([':u' => $uid]);
+    }
+
+    if (complaint_is_trigger($message)) {
+        $intents = ['other_support'];
+        $ai = support_call_ai([
+            'message' => $message,
+            'history' => $history,
+            'intents' => $intents,
+            'facts' => (object) [],
+            'direct_answer' => null,
+            'escalate' => true,
+        ]);
+        if ($ai) {
+            $log = $db->prepare("INSERT INTO support_chat_log (user_id, intents, escalated) VALUES (:u, 'complaint_disabled', :e)");
+            $log->execute([':u' => $uid, ':e' => 't']);
+            echo json_encode([
+                "status" => "success",
+                "answer" => $ai['answer'],
+                "sources" => $ai['sources'],
+                "intents" => ["complaint_disabled"],
+                "escalate" => true,
+                "submitted" => false,
+                "complaint_reference" => null,
+            ]);
+            exit();
+        }
+    }
+
+    $relevant_history = support_relevant_history($history, $message, $intents);
+    $effective_message = support_effective_message($message, $history);
     $escalate = support_is_escalation($message);
-    $facts = support_build_facts($db, $uid, $message, $intents);
+    $facts = support_build_facts($db, $uid, $effective_message, $intents);
+    $direct_answer = null;
+
+    $db_queries = [];
+    if (array_intersect(['schedule', 'route_search', 'pricing'], $intents)) $db_queries[] = 'routes/pricing';
+    if (array_intersect(['booking', 'payment'], $intents)) $db_queries[] = 'bookings/payments';
+    error_log('Support chat operation intents=' . (implode(',', $intents) ?: 'unknown')
+        . ' db=' . (count($db_queries) ? implode(',', $db_queries) : 'none')
+        . ' rag=' . (array_intersect(['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'other_support'], $intents) ? 'eligible' : 'none')
+        . ' history=' . count($relevant_history));
 
     $ai = support_call_ai([
         'message' => $message,
-        'history' => $history,
+        'history' => $relevant_history,
         'intents' => $intents,
         'facts' => (object) $facts,
+        'direct_answer' => $direct_answer,
         'escalate' => $escalate,
     ]);
     if (!$ai) {
@@ -61,7 +107,7 @@ try {
     $log = $db->prepare("INSERT INTO support_chat_log (user_id, intents, escalated) VALUES (:u, :i, :e)");
     $log->bindValue(':u', $uid, PDO::PARAM_INT);
     $log->bindValue(':i', implode(',', $intents) ?: 'policy');
-    $log->bindValue(':e', $escalate, PDO::PARAM_BOOL);
+    $log->bindValue(':e', $escalate ? 't' : 'f');
     $log->execute();
 
     echo json_encode([

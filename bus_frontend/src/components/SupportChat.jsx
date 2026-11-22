@@ -28,6 +28,8 @@ const SupportChat = () => {
   const [messages, setMessages] = useState([GREETING]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [complaintReference, setComplaintReference] = useState('');
+  const [attachmentStatus, setAttachmentStatus] = useState('');
   const endRef = useRef(null);
   const token = localStorage.getItem('access_token');
 
@@ -64,6 +66,7 @@ const SupportChat = () => {
         sources: json.sources,
         escalate: json.escalate,
       }]);
+      if (json.complaint_reference) setComplaintReference(json.complaint_reference);
     } catch (e) {
       setMessages((m) => [...m, {
         role: 'assistant',
@@ -73,6 +76,29 @@ const SupportChat = () => {
       }]);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const uploadAttachment = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file || !complaintReference) return;
+    const body = new FormData();
+    body.append('complaint_reference', complaintReference);
+    body.append('attachment', file);
+    setAttachmentStatus('Uploading…');
+    try {
+      const res = await fetch('/api/support/complaint_attachment.php', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` },
+        body,
+      });
+      const json = await res.json();
+      if (!res.ok || json.status !== 'success') throw new Error(json.message || 'Upload failed');
+      setAttachmentStatus('Attachment uploaded');
+    } catch (e) {
+      setAttachmentStatus(e.message);
+    } finally {
+      event.target.value = '';
     }
   };
 
@@ -143,6 +169,10 @@ const SupportChat = () => {
               )}
 
               <div style={{ padding: 12, borderTop: `1px solid ${T.border}`, display: 'flex', gap: 8 }}>
+                {complaintReference && <label style={{ color: T.muted, fontSize: 11, display: 'flex', alignItems: 'center' }}>
+                  <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={uploadAttachment} style={{ maxWidth: 105 }} />
+                  {attachmentStatus}
+                </label>}
                 <input value={input} maxLength={500} placeholder="Ask about bookings, payments, fares…"
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') send(input); }}

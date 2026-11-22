@@ -52,27 +52,59 @@ services:
       API_BASE_URL: http://localhost:8080/api
       AI_SERVICE_URL: http://ai_service:8000
       AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?Set AI_SERVICE_SECRET in .env}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Karachi}
 
   ollama:
     image: ollama/ollama:latest
     volumes:
       - ollama_data:/root/.ollama
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        ollama serve &
+        server_pid=$$!
+        trap 'kill "$$server_pid"' EXIT
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull "$$OLLAMA_MODEL"
+        wait "$$server_pid"
     expose:
       - "11434"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - ollama list | awk '{print $$1}' | grep -Fxq "$$OLLAMA_MODEL"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
 
   ai_service:
     build:
       context: ./ai_service
       dockerfile: Dockerfile
+      args:
+        EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
     restart: unless-stopped
     environment:
       AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?Set AI_SERVICE_SECRET in .env}
-      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
-      OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-20}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-60}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.40}
+      INTENT_MIN_SCORE: ${INTENT_MIN_SCORE:-0.62}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Karachi}
     depends_on:
-      - ollama
+      ollama:
+        condition: service_healthy
     expose:
       - "8000"
     healthcheck:

@@ -1,5 +1,9 @@
 # Bus Ticket Reservation System
 
+## Setup requirements
+
+For the complete hardware, software, environment, migration, testing, and security requirements, see [Project Requirements and Run Guide](docs/PROJECT_REQUIREMENTS_AND_RUN_GUIDE.md).
+
 ## Requirements
 
 - Docker Engine with Docker Compose

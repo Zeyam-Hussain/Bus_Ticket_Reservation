@@ -15,15 +15,82 @@ function support_cities(string $m): array
     return array_values($found);
 }
 
-function support_intents(string $msg): array
+function support_intents(string $msg, array $history = []): array
 {
-    $m = mb_strtolower($msg);
-    $is = fn(string $re): bool => preg_match($re, $m) === 1;
+    $m = mb_strtolower(trim($msg));
+
+    if (preg_match('/^(assalam[o -]*alaikum|assalamualaikum|assalamu alaikum|assalamoalikum|salam|hello|hi|hii|hy|helo|hey|good morning|good evening)[!. ,?]*$/iu', $m) === 1
+        || preg_match('/^hey\s*,?\s*(how are you|kese ho|kese hain)[?.! ]*$/iu', $m) === 1) return ['greeting'];
+    if (preg_match('/\b(thank(s| you)|shukriya|jazakallah)\b|bohat acha jawab/iu', $m) === 1) return ['thanks'];
+    if (preg_match('/\b(allah hafiz|khuda hafiz|goodbye|bye|take care|see you)\b/iu', $m) === 1) return ['goodbye'];
+    if (preg_match('/^(nothing|just casual|nothing,?\s*just casual)[!. ,]*$/iu', $m) === 1) return ['general_conversation'];
+    if (preg_match('/^(okay|ok|theek (hai|hay)|nice|good|really|yes|no|great|cool)[!. ,]*$/iu', $m) === 1) return ['acknowledgement'];
+    if (preg_match('/^(tell me more|what about that|really|can you help me|i have a question|yaar.*question|mujhe.*question)[?.! ]*$/iu', $m) === 1) return ['clarification'];
+
+    if (preg_match('/^(current (date|time)|date and time|what time|time is it|aaj ki tareekh|tareekh|what is the (date|time)).*[?.!]*$/iu', $m) === 1) return ['datetime'];
+
+    if (preg_match('/\b(all routes|all available routes|available routes|list (all )?(routes|buses)|tell me about (all |the )?(routes|buses)|routes are available|buses are available)\b/iu', $m) === 1) {
+        $semantic = support_semantic_intents($msg);
+        $out = [];
+        foreach (array_merge($semantic, ['route_search', 'schedule']) as $intent) {
+            if (in_array($intent, ['greeting','general_conversation','general_question','thanks','acknowledgement','goodbye','clarification','unknown','datetime','booking','route_search','schedule','payment','pricing','cancellation','baggage','other_support'], true) && !in_array($intent, $out, true)) $out[] = $intent;
+        }
+        return $out;
+    }
+
+    $general_question = preg_match('/^(what is (artificial intelligence|ai|machine learning)|what is the difference between|tell me (about|something)|can you (explain|talk)|mujhe ai|who (are|developed)|what is your name|how (is|are) your day|how do computers work|can we talk about)/iu', $m) === 1;
+    if ($general_question) return ['general_question'];
+    if (preg_match('/\b(how are you|kese ho|kese hain|kya haal|aaj kya haal|main theek hoon|aap sunao|i am (doing )?(well|good)|i am learning|software engineering|technology)\b/iu', $m) === 1) return ['general_conversation'];
+
+    $semantic = support_semantic_intents($msg);
+    $fallback = [];
+    if (preg_match('/\b(current (date|time)|date and time|what time|time is it|aaj ki tareekh|tareekh|clock)\b/iu', $m) === 1) $fallback[] = 'datetime';
+    if (preg_match('/\b(my|mera|meri|mere)\b.*\b(booking|bookings|ticket|tickets|reservation|seat|seats|bus)\b|\bbooking (status|id)\b|#\d+/iu', $m) === 1) $fallback[] = 'booking';
+    if (preg_match('/\b(my|mera|meri)\b.*\b(payment|refund|transaction)\b|\b(rejected|declined|failed|deducted|charged|successful|paid)\b/iu', $m) === 1) $fallback[] = 'payment';
+    if (preg_match('/\b(bus|buses|available|schedule|depart|departure|arrive|arrival|timing|tomorrow|today|tonight|kal|aaj|active routes|next service|jana|jana hai)\b/iu', $m) === 1 || count(support_cities($m)) >= 2) $fallback[] = 'schedule';
+    if (preg_match('/\b(price|prices|fare|fares|expensive|costly|dynamic|demand|surge|kiraya|kharcha)\b/iu', $m) === 1) {
+        $fallback[] = 'pricing';
+        if (preg_match('/\b(that|it|same|current|today|this)\b/iu', $m) === 1) $fallback[] = 'schedule';
+    }
+    if (preg_match('/\b(cancel\w*|cancellation)\b/iu', $m) === 1) $fallback[] = 'cancellation';
+    if (preg_match('/\b(baggage|luggage|suitcase|hand bag|handbag|carry[- ]?on|weight limit|extra baggage|boarding terminal|prohibited items|not allowed|illegal items|hazardous|flammable|weapons)\b/iu', $m) === 1) $fallback[] = 'baggage';
+
     $out = [];
-    if ($is('/\b(my|mera|meri|mere)\b.*\b(booking|bookings|ticket|tickets|reservation|seat|seats|bus)\b|\bbooking (status|id)\b|#\d+/')) $out[] = 'booking';
-    if ($is('/\b(my|mera|meri)\b.*\b(payment|refund|transaction)\b|\b(rejected|declined|failed|deducted|charged|successful|paid)\b/')) $out[] = 'payment';
-    if ($is('/\b(bus|buses|available|schedule|depart|departure|arrive|arrival|timing|tomorrow|today|tonight|kal|aaj)\b/') || count(support_cities($m)) > 0) $out[] = 'schedule';
-    if ($is('/\b(price|prices|fare|fares|expensive|costly|dynamic|demand|surge)\b/')) $out[] = 'pricing';
+    foreach (array_merge($semantic, $fallback) as $intent) {
+        if (!in_array($intent, $out, true)) $out[] = $intent;
+    }
+    $known = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'other_support'];
+    return array_values(array_filter($out, fn($i) => in_array($i, $known, true)));
+}
+
+function support_semantic_intents(string $msg): array
+{
+    $url = rtrim(pricing_env('AI_SERVICE_URL', 'http://ai_service:8000'), '/') . '/rag/intents';
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['message' => $msg], JSON_UNESCAPED_UNICODE),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 2,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'X-Internal-Secret: ' . pricing_env('AI_SERVICE_SECRET', ''),
+        ],
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($body === false || $code !== 200) return [];
+    $decoded = json_decode($body, true);
+    if (!is_array($decoded) || !is_array($decoded['intents'] ?? null)) return [];
+    $allowed = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'other_support'];
+    $out = [];
+    foreach ($decoded['intents'] as $item) {
+        $intent = is_array($item) ? ($item['intent'] ?? null) : null;
+        $confidence = is_array($item) ? (float) ($item['confidence'] ?? 0) : 0;
+        if (is_string($intent) && in_array($intent, $allowed, true) && $confidence >= 0.62) $out[] = $intent;
+    }
     return $out;
 }
 
@@ -34,20 +101,101 @@ function support_is_escalation(string $msg): bool
 
 function support_date_filter(string $m): ?array
 {
+    date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? getenv('APP_TIMEZONE') ?: 'Asia/Karachi');
     if (preg_match('/\b(\d{4})-(\d{2})-(\d{2})\b/', $m, $x) && checkdate((int) $x[2], (int) $x[3], (int) $x[1])) {
         return ['date' => $x[0]];
     }
-    if (preg_match('/\b(tomorrow|kal)\b/', $m)) return ['offset' => 1];
-    if (preg_match('/\b(today|tonight|aaj)\b/', $m)) return ['offset' => 0];
+    if (preg_match('/\b(tomorrow|kal)\b/iu', $m)) return ['date' => (new DateTimeImmutable('+1 day'))->format('Y-m-d')];
+    if (preg_match('/\b(today|tonight|aaj)\b/iu', $m)) return ['date' => (new DateTimeImmutable('today'))->format('Y-m-d')];
+    if (preg_match('/\b(yesterday|parson)\b/iu', $m)) return ['date' => (new DateTimeImmutable('-1 day'))->format('Y-m-d')];
     return null;
+}
+
+function support_direct_answer(string $msg, array $intents): ?string
+{
+    date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? getenv('APP_TIMEZONE') ?: 'Asia/Karachi');
+    $m = mb_strtolower(trim($msg));
+
+    if (preg_match('/\b(who are you|what is (?:your|u(r)?r) (?:name|identity)|what are you|tell me about (?:yourself|you)|tum (?:kon|kaun) ho|aap kon hain)\b/iu', $m) === 1) {
+        return 'I am AllRide\'s support assistant. I can help with bookings, tickets, payments, refunds, schedules and fares.';
+    }
+    if (preg_match('/^(assalam[o -]*alaikum|assalamualaikum|assalamu alaikum|assalamoalikum|assalam|salam|hello|hi|hii|hy|helo|hey|good morning|good evening)[!. ,?]*$/iu', $m) === 1) {
+        return 'Wa Alaikum Assalam! How can I help you today?';
+    }
+    if (in_array('greeting', $intents, true) && preg_match('/\b(how are you|kese ho|kese hain)\b/iu', $m) === 1) {
+        return 'I\'m doing well, thank you! How are you?';
+    }
+    if (in_array('thanks', $intents, true)) {
+        return 'You’re welcome! Happy to help.';
+    }
+    if (in_array('goodbye', $intents, true)) {
+        return 'Allah Hafiz! Take care.';
+    }
+    if (in_array('acknowledgement', $intents, true)) {
+        return 'Sure. What would you like to do next?';
+    }
+    if (in_array('general_conversation', $intents, true)) {
+        if (preg_match('/\b(how are you|kese ho|kese hain|kya haal|aaj kya haal)\b/iu', $m)) return 'I\'m doing well, thank you! How are you?';
+        if (preg_match('/\b(i am doing|main theek|i am learning|doing well)\b/iu', $m)) return 'Glad to hear that! I\'m happy to continue chatting or help with AllRide travel questions.';
+        return null;
+    }
+    if (in_array('datetime', $intents, true)) {
+        return 'The current date and time in AllRide is ' . (new DateTimeImmutable('now'))->format('l, d M Y H:i:s') . ' (Asia/Karachi).';
+    }
+    if (in_array('greeting', $intents, true) && count($intents) === 1) {
+        return 'Wa-Alaikum-Assalam! How can I help you with AllRide bookings, tickets, payments, refunds, schedules or fares?';
+    }
+    if (in_array('clarification', $intents, true) || count($intents) === 0) {
+        return 'What would you like help with? I can assist with AllRide bookings, tickets, payments, refunds, schedules or fares.';
+    }
+    return null;
+}
+
+function support_relevant_history(array $history, string $latest, array $intents): array
+{
+    $support = ['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'other_support'];
+    if (!array_intersect($support, $intents)) return [];
+
+    $follow_up = preg_match('/\b(fare|fares|price|prices|cost|their|those|them|it|that|same|about|what about|tomorrow|kal|available|buses|timing)\b/iu', $latest) === 1;
+    if (!$follow_up) return [];
+
+    $entity = '/\b(Karachi|Lahore|Islamabad|Peshawar|tomorrow|today|kal|aaj|bus|route|booking|ticket)\b/iu';
+    for ($i = count($history) - 1; $i >= 0; $i--) {
+        if (($history[$i]['role'] ?? '') === 'user' && preg_match($entity, $history[$i]['content'] ?? '') === 1) {
+            $selected = [$history[$i]];
+            if (isset($history[$i + 1]) && ($history[$i + 1]['role'] ?? '') === 'assistant') $selected[] = $history[$i + 1];
+            return array_values(array_filter($selected, fn($turn) => mb_strlen($turn['content'] ?? '') <= 800));
+        }
+    }
+    return [];
+}
+
+function support_effective_message(string $message, array $history): string
+{
+    $m = mb_strtolower(trim($message));
+    $explicit_route = count(support_cities($m)) >= 2;
+    $needs_context = preg_match('/\b(tomorrow|kal|what about|available|buses|timing|that|those|their|it|fare|fares|price|cost|current|today)\b/iu', $m) === 1;
+    if ($explicit_route || !$needs_context) return $message;
+
+    for ($i = count($history) - 1; $i >= 0; $i--) {
+        if (($history[$i]['role'] ?? '') !== 'user') continue;
+        $previous = (string) $history[$i]['content'];
+        if (count(support_cities(mb_strtolower($previous))) >= 2
+            && preg_match('/\b(bus|buses|route|fare|travel|ticket|available|timing)\b/iu', $previous) === 1) {
+            return trim($message . ' ' . $previous);
+        }
+    }
+    return $message;
 }
 
 function support_find_routes(PDO $db, string $msg, int $limit = 8): array
 {
     $m = mb_strtolower($msg);
     $cities = support_cities($m);
-    $where = ["r.status = 'active'", "r.departure_time > NOW()"];
-    $p = [];
+    date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? getenv('APP_TIMEZONE') ?: 'Asia/Karachi');
+    $now = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
+    $where = ["r.status = 'active'", "r.departure_time > CAST(:now AS TIMESTAMP)"];
+    $p = [':now' => $now];
     if (count($cities) >= 2) {
         $where[] = "r.source_city = :src AND r.destination_city = :dst";
         $p[':src'] = $cities[0];
@@ -61,11 +209,9 @@ function support_find_routes(PDO $db, string $msg, int $limit = 8): array
     if ($d && isset($d['date'])) {
         $where[] = "r.departure_time::date = CAST(:d AS DATE)";
         $p[':d'] = $d['date'];
-    } elseif ($d) {
-        $where[] = "r.departure_time::date = CURRENT_DATE + CAST(:off AS INTEGER)";
-        $p[':off'] = $d['offset'];
     } else {
-        $where[] = "r.departure_time < NOW() + INTERVAL '7 days'";
+        $where[] = "r.departure_time < CAST(:horizon AS TIMESTAMP)";
+        $p[':horizon'] = (new DateTimeImmutable('+7 days'))->format('Y-m-d H:i:s');
     }
     $st = $db->prepare("SELECT r.route_id, r.source_city, r.destination_city, r.departure_time, r.arrival_time,
         r.base_fare, bs.bus_type,
@@ -128,7 +274,7 @@ function support_facts_payments(PDO $db, int $uid): array
     return $out;
 }
 
-function support_facts_schedule(PDO $db, int $uid, array $routes): array
+function support_facts_schedule(PDO $db, int $uid, array $routes, ?string $search_date = null): array
 {
     $buses = [];
     foreach ($routes as $r) {
@@ -143,6 +289,7 @@ function support_facts_schedule(PDO $db, int $uid, array $routes): array
     }
     return [
         'buses' => $buses,
+        'search_date' => $search_date,
         'note' => 'Departure terminal is not stored in the system. A base fare may change to a locked dynamic fare when the customer opens the bus while logged in.',
     ];
 }
@@ -201,11 +348,26 @@ function support_build_facts(PDO $db, int $uid, string $msg, array $intents): ar
 {
     $has = fn(string $i): bool => in_array($i, $intents, true);
     $facts = [];
-    $routes = ($has('schedule') || $has('pricing')) ? support_find_routes($db, $msg) : [];
+    $routes = [];
+    $route_query_failed = false;
+    if ($has('schedule') || $has('route_search') || $has('pricing')) {
+        try {
+            $routes = support_find_routes($db, $msg);
+        } catch (Throwable $e) {
+            error_log('Support live route query failed');
+            $route_query_failed = true;
+        }
+    }
     if ($has('booking') || $has('payment')) $facts['your_bookings'] = support_facts_bookings($db, $uid, $msg);
     if ($has('payment')) $facts['your_payments'] = support_facts_payments($db, $uid);
-    if ($has('schedule')) $facts['upcoming_buses'] = support_facts_schedule($db, $uid, $routes);
-    if ($has('pricing')) $facts['pricing'] = support_facts_pricing($db, $uid, support_pricing_route_ids($db, $uid, $msg, $routes));
+    if ($has('schedule') || $has('route_search')) {
+        $date = support_date_filter(mb_strtolower($msg));
+        $facts['upcoming_buses'] = $route_query_failed
+            ? ['buses' => null, 'search_date' => $date['date'] ?? null, 'query_status' => 'unavailable']
+            : support_facts_schedule($db, $uid, $routes, $date['date'] ?? null);
+    }
+    if ($has('pricing') && !$route_query_failed) $facts['pricing'] = support_facts_pricing($db, $uid, support_pricing_route_ids($db, $uid, $msg, $routes));
+    if ($route_query_failed) $facts['live_data_status'] = 'unavailable';
     return $facts;
 }
 

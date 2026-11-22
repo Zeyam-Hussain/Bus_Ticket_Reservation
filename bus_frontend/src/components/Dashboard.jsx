@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { LayoutDashboard, Route as RouteIcon, Ticket, LogOut, Plus, Trash2, Edit, AlertTriangle, Bus, FileText, DollarSign } from 'lucide-react';
 import AdminPricing from './AdminPricing';
+import ComplaintManagement from './ComplaintManagement';
 
 const ROUTE_CITIES = ['Karachi', 'Lahore', 'Islamabad', 'Peshawar'];
 
@@ -396,6 +397,12 @@ const Dashboard = () => {
             className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === 'pricing' ? 'bg-gray-100 text-black' : 'text-gray-500 hover:text-black hover:bg-gray-50'}`}
           >
             <DollarSign className="w-5 h-5" /> Dynamic Pricing
+          </button>
+          <button
+            onClick={() => setActiveTab('complaints')}
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === 'complaints' ? 'bg-gray-100 text-black' : 'text-gray-500 hover:text-black hover:bg-gray-50'}`}
+          >
+            <AlertTriangle className="w-5 h-5" /> Bus Environment Complaints
           </button>
         </nav>
 
@@ -803,6 +810,7 @@ const Dashboard = () => {
         )}
 
         {activeTab === 'pricing' && <AdminPricing />}
+        {activeTab === 'complaints' && <ComplaintManagement getHeaders={getHeaders} />}
       </main>
 
       {/* Route Modal */}
