@@ -8,5 +8,6 @@ dist/
 bus_frontend/node_modules/
 bus_frontend/dist/
 ai_service/model.joblib
+ai_service/.fastembed/
 __pycache__/
 *.py[cod]
