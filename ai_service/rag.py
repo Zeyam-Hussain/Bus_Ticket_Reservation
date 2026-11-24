@@ -1,13 +1,19 @@
+import hashlib
+import logging
 import os
 import re
 from pathlib import Path
 
 import numpy as np
+import psycopg
 from fastembed import TextEmbedding
 
+log = logging.getLogger("rag")
 MODEL_NAME = os.environ.get("EMBEDDING_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 KB_DIR = Path(os.environ.get("RAG_KB_DIR", str(Path(__file__).parent / "kb")))
 CACHE = os.environ.get("FASTEMBED_CACHE_PATH", "/app/.fastembed")
+if not os.access(Path(CACHE).parent, os.W_OK):
+    CACHE = str(Path(__file__).parent / ".fastembed")
 
 _model = TextEmbedding(MODEL_NAME, cache_dir=CACHE)
 _chunks = []
@@ -71,8 +77,31 @@ def _markdown_chunks(path, max_words, overlap_words):
     return chunks
 
 
+VECTOR_DATABASE_URL = os.environ.get("VECTOR_DATABASE_URL", "")
+_vector_fallback_ready = False
+
+
+def _connection():
+    if not VECTOR_DATABASE_URL:
+        raise RuntimeError("VECTOR_DATABASE_URL is not configured")
+    return psycopg.connect(VECTOR_DATABASE_URL, connect_timeout=3)
+
+
+def _fallback_retrieve(query, k=4, min_score=None):
+    if not _chunks:
+        return []
+    threshold = float(os.environ.get("RAG_MIN_SCORE", "0.40") if min_score is None else min_score)
+    query_vec = np.array(list(_model.query_embed([query]))[0], dtype=np.float32)
+    if query_vec.shape[0] != _model_dimensions:
+        return []
+    q = _norm(query_vec)
+    scores = _vecs @ q
+    order = np.argsort(-scores)[:max(1, int(k))]
+    return [{**_chunks[i], "score": float(scores[i])} for i in order if scores[i] >= threshold]
+
+
 def load_kb(max_words=120, overlap_words=20):
-    global _chunks, _vecs, _model_dimensions
+    global _chunks, _vecs, _model_dimensions, _vector_fallback_ready
     max_words = max(32, int(max_words))
     overlap_words = min(max(0, int(overlap_words)), max_words - 1)
     chunks = []
@@ -82,40 +111,130 @@ def load_kb(max_words=120, overlap_words=20):
         except (OSError, UnicodeDecodeError):
             continue
 
-    _chunks = []
-    _vecs = np.zeros((0, 0), dtype=np.float32)
-    _model_dimensions = 0
     if not chunks:
+        _chunks = []
+        _vecs = np.zeros((0, 0), dtype=np.float32)
+        _model_dimensions = 0
+        _vector_fallback_ready = False
         return 0
 
     vecs = np.array(list(_model.embed([chunk["text"] for chunk in chunks])), dtype=np.float32)
     if vecs.ndim != 2 or vecs.shape[0] != len(chunks):
         raise RuntimeError("Embedding model returned an invalid vector shape")
+
     _model_dimensions = vecs.shape[1]
     _chunks = chunks
     _vecs = _norm(vecs)
+    _vector_fallback_ready = True
+
+    if not VECTOR_DATABASE_URL:
+        return len(chunks)
+
+    try:
+        with _connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS rag_documents (
+                        id BIGSERIAL PRIMARY KEY,
+                        content_hash TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        section TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        embedding vector(%s) NOT NULL,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        UNIQUE (source, content_hash)
+                    )
+                """ % _model_dimensions)
+
+                cur.execute("SELECT source, content_hash FROM rag_documents")
+                existing = set(cur.fetchall())
+                desired = set()
+                for index, chunk in enumerate(chunks):
+                    content_hash = hashlib.sha256(chunk["text"].encode("utf-8")).hexdigest()
+                    desired.add((chunk["source"], content_hash))
+                    vector = ",".join(f"{value:.8f}" for value in vecs[index])
+                    cur.execute("""
+                        INSERT INTO rag_documents
+                            (content_hash, title, section, source, text, embedding, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s::vector, NOW())
+                        ON CONFLICT (source, content_hash)
+                        DO UPDATE SET title = EXCLUDED.title,
+                                      section = EXCLUDED.section,
+                                      text = EXCLUDED.text,
+                                      embedding = EXCLUDED.embedding,
+                                      updated_at = NOW()
+                    """, (content_hash, chunk["title"], chunk["section"], chunk["source"], chunk["text"], f"[{vector}]"))
+
+                stale = existing - desired
+                for source, content_hash in stale:
+                    cur.execute("DELETE FROM rag_documents WHERE source = %s AND content_hash = %s", (source, content_hash))
+
+                cur.execute("""
+                    CREATE INDEX IF NOT EXISTS rag_documents_embedding_hnsw
+                    ON rag_documents USING hnsw (embedding vector_cosine_ops)
+                """)
+    except psycopg.Error:
+        log.exception("Persistent RAG index update failed; using in-process fallback")
+        _vector_fallback_ready = True
+        return len(chunks)
+
     return len(chunks)
 
 
 def retrieve(query, k=4, min_score=None):
-    if not _chunks:
-        return []
     threshold = float(os.environ.get("RAG_MIN_SCORE", "0.40") if min_score is None else min_score)
-    query_vec = np.array(list(_model.query_embed([query]))[0], dtype=np.float32)
-    if query_vec.shape[0] != _model_dimensions:
-        raise RuntimeError("Query embedding dimension does not match stored knowledge vectors")
-    q = _norm(query_vec)
-    scores = _vecs @ q
-    order = np.argsort(-scores)[:max(1, int(k))]
-    return [{**_chunks[i], "score": float(scores[i])} for i in order if scores[i] >= threshold]
+    if VECTOR_DATABASE_URL:
+        try:
+            query_vec = np.array(list(_model.query_embed([query]))[0], dtype=np.float32)
+            if query_vec.shape[0] != _model_dimensions:
+                raise RuntimeError("Query embedding dimension does not match stored knowledge vectors")
+            vector = ",".join(f"{value:.8f}" for value in query_vec)
+            with _connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT title, section, source, text,
+                               1 - (embedding <=> %s::vector) AS score
+                        FROM rag_documents
+                        ORDER BY embedding <=> %s::vector
+                        LIMIT %s
+                    """, (f"[{vector}]", f"[{vector}]", max(1, int(k))))
+                    return [{"title": row[0], "section": row[1], "source": row[2], "text": row[3], "score": float(row[4])}
+                            for row in cur.fetchall() if float(row[4]) >= threshold]
+        except (psycopg.Error, RuntimeError, ValueError, TypeError):
+            log.exception("Persistent RAG retrieval failed; using in-process fallback")
+    return _fallback_retrieve(query, k=k, min_score=threshold)
 
 
 def by_title(title):
+    if VECTOR_DATABASE_URL:
+        try:
+            with _connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT title, section, source, text FROM rag_documents WHERE title = %s LIMIT 1", (title,))
+                    row = cur.fetchone()
+                    if row:
+                        return [{"title": row[0], "section": row[1], "source": row[2], "text": row[3], "score": 1.0}]
+        except psycopg.Error:
+            log.exception("Persistent RAG title lookup failed; using in-process fallback")
     return [chunk for chunk in _chunks if chunk["title"] == title][:1]
 
 
 def embedding_status():
-    return {"model": MODEL_NAME, "dimensions": _model_dimensions, "chunks": len(_chunks)}
+    stored_chunks = len(_chunks)
+    database_status = "not_configured"
+    if VECTOR_DATABASE_URL:
+        try:
+            with _connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT COUNT(*) FROM rag_documents")
+                    stored_chunks = int(cur.fetchone()[0])
+                    database_status = "connected"
+        except psycopg.Error:
+            log.exception("RAG embedding status lookup failed")
+            database_status = "fallback"
+    return {"model": MODEL_NAME, "dimensions": _model_dimensions, "chunks": stored_chunks, "vector_database": database_status}
 
 
 _INTENT_PROTOTYPES = {
@@ -142,6 +261,10 @@ _INTENT_PROTOTYPES = {
         "Show me the fare for this route.",
     ],
     "cancellation": ["Cancel my ticket", "What is the cancellation policy?", "Refund for cancelled booking"],
+    "baggage": ["What is the baggage allowance?", "Can I carry 20 kg luggage?", "What items are not allowed?", "Where is the boarding terminal?"],
+    "complaint_report": ["I want to complain about the driver", "The bus AC was not working", "I was charged twice", "The bus arrived three hours late", "My seat was occupied", "I want to report a problem with my journey"],
+    "confirmation": ["Yes submit it", "Confirm the complaint", "Submit this complaint", "Please submit it"],
+    "complaint_cancellation": ["Cancel this complaint", "Do not submit it", "No don't submit", "Cancel submission"],
     "greeting": ["Assalam-o-Alaikum", "Hello", "Hi", "Hey how are you", "Good morning", "Salam kya haal hai"],
     "general_conversation": ["How are you today?", "I am doing well", "Can we talk about technology?", "I am learning software engineering"],
     "general_question": ["What is artificial intelligence?", "Explain machine learning", "How do computers work?", "Tell me something interesting"],
@@ -159,18 +282,34 @@ _GENERAL_RULES = {
     "acknowledgement": re.compile(r"^(okay|ok|theek (hai|hay)|nice|good|really|yes|no|great|cool)[!. ,]*$", re.I),
 }
 
+# Only explicit control phrases are regex-matched. General intent classification
+# is performed by the embedding prototype index to avoid brittle keyword routing.
 _SUPPORT_RULES = {
-    "payment": re.compile(r"\b(payment|refund|transaction|charged|deducted|paid|successful|declined|rejected)\b", re.I),
-    "pricing": re.compile(r"\b(fare|fares|price|prices|cost|kiraya|kharcha)\b", re.I),
-    "cancellation": re.compile(r"\b(cancel(\w*)|cancellation)\b", re.I),
-    "booking": re.compile(r"\b(my booking|booking status|reservation|ticket|seat)\b|#\d+|want to (book|reserve)", re.I),
-    "route_search": re.compile(r"\b(bus(es)?|available|availability|route(s)?|timing|schedule|tomorrow|kal|karachi|lahore|islamabad|peshawar)\b", re.I),
+    "datetime": re.compile(r"^(current date|current time|date and time|what time|aaj ki tareekh)", re.I),
 }
 
 
 def classify_intents(query, threshold=None):
     text = query.strip()
     lower = text.lower()
+
+    # These messages are too underspecified to select a support workflow.
+    # Keep them out of semantic prototype matching, which can otherwise turn
+    # a single keyword into a complaint or live-data action.
+    if re.fullmatch(r"(refund|complaint|payment|bus|bad|issue|problem)", lower) or re.fullmatch(
+        r"(i have|i've got|there is|there's) (an )?(issue|problem)", lower
+    ):
+        return [{"intent": "clarification", "confidence": 0.99}]
+    if re.search(r"\b(complaint|complaints)\b", lower) and re.search(
+        r"\b(procedure|process|policy|policies|how do i|how can i|information)\b", lower
+    ):
+        return [{"intent": "other_support", "confidence": 0.98}]
+    if re.search(r"\b(refund|cancellation)\b", lower) and re.search(
+        r"\b(policy|policies|process|how does|how do i|when)\b", lower
+    ):
+        return [{"intent": "cancellation", "confidence": 0.98}]
+    if re.fullmatch(r"(i want to complain|i have a complaint|i want to report (an )?issue)", lower):
+        return [{"intent": "complaint_report", "confidence": 0.99}]
 
     for intent, pattern in _GENERAL_RULES.items():
         if pattern.search(text):
@@ -190,6 +329,9 @@ def classify_intents(query, threshold=None):
     for intent, pattern in _SUPPORT_RULES.items():
         if pattern.search(text):
             return [{"intent": intent, "confidence": 0.99}]
+
+    if re.search(r"\b(buses?|bus schedules?|routes?|available|availability)\b.*\b(tomorrow|kal|aaj|today|tommorow)\b|\b(tomorrow|kal|aaj|today|tommorow)\b.*\b(buses?|bus schedules?|routes?|available)\b", text, re.I):
+        return [{"intent": "schedule", "confidence": 0.99}, {"intent": "route_search", "confidence": 0.98}]
 
     threshold = float(os.environ.get("INTENT_MIN_SCORE", "0.62") if threshold is None else threshold)
     if _model_dimensions == 0:

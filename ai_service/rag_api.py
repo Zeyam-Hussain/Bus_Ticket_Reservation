@@ -72,6 +72,18 @@ class IntentRequest(BaseModel):
     history: list["Turn"] = Field(default_factory=list, max_length=6)
 
 
+@router.post("/reindex")
+def reindex(x_internal_secret: str | None = Header(default=None)):
+    if not SECRET or not hmac.compare_digest(x_internal_secret or "", SECRET):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        count = rag.load_kb()
+    except (RuntimeError, OSError, ValueError) as error:
+        log.exception("RAG reindex failed")
+        raise HTTPException(status_code=500, detail="RAG reindex failed") from error
+    return {"status": "ok", "chunks": count, "rag": rag.embedding_status()}
+
+
 @router.post("/intents")
 def intents(req: IntentRequest, x_internal_secret: str | None = Header(default=None)):
     if not SECRET or not hmac.compare_digest(x_internal_secret or "", SECRET):
@@ -170,6 +182,26 @@ def chat(req: ChatRequest, x_internal_secret: str | None = Header(default=None))
         hits = rag.retrieve(req.message, min_score=MIN_SCORE)
         if req.escalate and "Contact support" not in {h["title"] for h in hits}:
             hits += rag.by_title("Contact support")
+        log.info(
+            "rag_retrieval query=%r intents=%s hits=%s threshold=%s",
+            req.message,
+            ",".join(req.intents) or "unknown",
+            [
+                {"source": hit.get("source"), "score": round(float(hit.get("score", 0.0)), 4)}
+                for hit in hits
+            ],
+            MIN_SCORE,
+        )
+
+        # A support intent is not evidence that a policy passage exists.
+        # Refuse to synthesize a factual answer when retrieval has no usable
+        # context and no live facts/direct answer can ground it.
+        if not hits and not req.facts:
+            log.warning("chat_grounding_failed intents=%s reason=no_retrieval_context", ",".join(req.intents))
+            return {
+                "answer": "I could not find a verified AllRide answer for that question. Please clarify what you need or contact AllRide support.",
+                "sources": [],
+            }
 
     passages = "\n".join(f"[{i + 1}] {h['text']}" for i, h in enumerate(hits)) or "(none found)"
     retained_history = relevant_history(req.message, req.history, req.intents)
@@ -183,10 +215,19 @@ def chat(req: ChatRequest, x_internal_secret: str | None = Header(default=None))
         f"CUSTOMER QUESTION: {req.message}"
     )
 
-    log.info("chat_operation intents=%s rag_retrieval=%s history_turns=%d", ",".join(req.intents) or "unknown", "yes" if hits else "no", len(retained_history))
+    log.info(
+        "chat_operation query=%r intents=%s rag_retrieval=%s context_chars=%d history_turns=%d",
+        req.message,
+        ",".join(req.intents) or "unknown",
+        "yes" if hits else "no",
+        len(passages),
+        len(retained_history),
+    )
 
     try:
+        log.info("llm_generation_started grounded=%s", bool(hits))
         answer = llm.complete(SYSTEM if is_support else GENERAL_SYSTEM, prompt)
+        log.info("llm_generation_completed")
     except Exception as e:
         log.error("LLM call failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail="LLM unavailable")
@@ -199,4 +240,12 @@ def chat(req: ChatRequest, x_internal_secret: str | None = Header(default=None))
     answer = answer.strip()
     if not answer:
         raise HTTPException(status_code=503, detail="LLM unavailable")
+
+    answer_lower = answer.lower()
+    if re.search(r"\b(airline|flight|economy class|booking class|kg.*baggage|free baggage)\b", answer_lower, re.I):
+        answer = "I am sorry, but that question cannot be answered from AllRide's verified bus information. Please contact AllRide support."
+    if re.search(r"\b(mismatch|does not match|verification failed)\b", answer_lower, re.I):
+        verification_status = req.facts.get("complaint_verification") if isinstance(req.facts, dict) else None
+        if verification_status not in {"MISMATCH", "UNVERIFIED", "PARTIALLY_VERIFIED", "VERIFIED"}:
+            answer = "I cannot verify journey or complaint details from the available live information. Please contact AllRide support."
     return {"answer": answer, "sources": list(dict.fromkeys(h["title"] for h in hits))}

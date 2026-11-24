@@ -54,6 +54,23 @@ services:
       AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?Set AI_SERVICE_SECRET in .env}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Karachi}
 
+  vector_db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${VECTOR_DB_NAME:-allride_vectors}
+      POSTGRES_USER: ${VECTOR_DB_USER:-vector_app}
+      POSTGRES_PASSWORD: ${VECTOR_DB_PASS:?Set VECTOR_DB_PASS in .env}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - vector_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
   ollama:
     image: ollama/ollama:latest
     volumes:
@@ -101,9 +118,12 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
       RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.40}
       INTENT_MIN_SCORE: ${INTENT_MIN_SCORE:-0.62}
+      VECTOR_DATABASE_URL: ${VECTOR_DATABASE_URL:-postgresql://vector_app:${VECTOR_DB_PASS}@vector_db:5432/allride_vectors}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Karachi}
     depends_on:
       ollama:
+        condition: service_healthy
+      vector_db:
         condition: service_healthy
     expose:
       - "8000"
@@ -120,4 +140,5 @@ services:
 
 volumes:
   postgres_data:
+  vector_postgres_data:
   ollama_data:

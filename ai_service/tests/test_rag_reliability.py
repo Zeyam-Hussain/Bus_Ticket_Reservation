@@ -86,9 +86,32 @@ class RagReliabilityTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(rag.classify_intents(message)[0]["intent"], expected)
 
+    def test_tomorrow_bus_queries_are_not_complaints(self):
+        cases = [
+            "Which buses are available tomorrow?",
+            "What buses are available for tomorrow?",
+            "Show available buses tomorrow",
+            "What buses are available tomorrow from Karachi to Lahore?",
+        ]
+        for message in cases:
+            with self.subTest(message=message):
+                intents = rag.classify_intents(message)
+                labels = {item['intent'] for item in intents}
+                self.assertTrue(labels.intersection({'schedule', 'route_search'}))
+                self.assertNotIn('complaint_report', labels)
+
+    def test_single_word_support_messages_only_request_clarification(self):
+        for message in ["Refund", "Complaint", "Payment", "Bus", "Bad", "I have an issue"]:
+            with self.subTest(message=message):
+                self.assertEqual(rag.classify_intents(message)[0]["intent"], "clarification")
+
+    def test_complaint_procedure_is_not_an_incident(self):
+        self.assertNotEqual(rag.classify_intents("What is the complaint procedure?")[0]["intent"], "complaint_report")
+        self.assertEqual(rag.classify_intents("I want to complain")[0]["intent"], "complaint_report")
+
     def test_support_queries_remain_support_intents(self):
         cases = {
-            "Kal Karachi se Lahore ki bus available hai?": "route_search",
+            "Kal Karachi se Lahore ki bus available hai?": "schedule",
             "What is my booking status?": "booking",
             "Is my payment successful?": "payment",
             "How much does the ticket cost?": "pricing",
@@ -110,21 +133,52 @@ class RagReliabilityTests(unittest.TestCase):
 
     def test_general_chat_skips_rag_and_support_facts(self):
         request = rag_api.ChatRequest(message="What is AI?", intents=["general_question"])
-        with patch.object(rag, "retrieve") as retrieve, patch.object(rag_api.llm, "complete", return_value="AI means artificial intelligence.") as complete:
-            response = rag_api.chat(request, x_internal_secret=rag_api.SECRET)
+        with patch.object(rag_api, "SECRET", "test-secret"), patch.object(rag, "retrieve") as retrieve, patch.object(rag_api.llm, "complete", return_value="AI means artificial intelligence.") as complete:
+            response = rag_api.chat(request, x_internal_secret="test-secret")
 
         retrieve.assert_not_called()
         complete.assert_called_once()
         self.assertEqual(response["sources"], [])
 
+    def test_complaint_and_baggage_intents_are_semantically_classified(self):
+        cases = {
+            "I want to complain about the driver": "complaint_report",
+            "The bus AC was not working": "complaint_report",
+            "I was charged twice": "complaint_report",
+            "What is the baggage allowance?": "baggage",
+            "Yes submit it": "confirmation",
+            "No don't submit it": "complaint_cancellation",
+        }
+        for message, expected in cases.items():
+            with self.subTest(message=message):
+                intents = rag.classify_intents(message)
+                self.assertEqual(intents[0]["intent"], expected)
+
+    def test_baggage_answer_is_deterministic_and_allride_specific(self):
+        request = rag_api.ChatRequest(message="What is the baggage allowance?", intents=["baggage"])
+        with patch.object(rag_api, "SECRET", "test-secret"):
+            response = rag_api.chat(request, x_internal_secret="test-secret")
+        self.assertIn("20 kg", response["answer"])
+        self.assertIn("5 kg", response["answer"])
+        self.assertNotIn("airline", response["answer"].lower())
+
     def test_support_chat_uses_rag_retrieval(self):
         request = rag_api.ChatRequest(message="What is the cancellation policy?", intents=["cancellation"])
         hit = {"title": "Cancellation", "text": "Policy text", "score": 0.9}
-        with patch.object(rag, "retrieve", return_value=[hit]) as retrieve, patch.object(rag_api.llm, "complete", return_value="Policy answer"):
-            response = rag_api.chat(request, x_internal_secret=rag_api.SECRET)
+        with patch.object(rag_api, "SECRET", "test-secret"), patch.object(rag, "retrieve", return_value=[hit]) as retrieve, patch.object(rag_api.llm, "complete", return_value="Policy answer"):
+            response = rag_api.chat(request, x_internal_secret="test-secret")
 
         retrieve.assert_called_once()
         self.assertIn("Cancellation", response["sources"])
+
+    def test_support_chat_refuses_ungrounded_policy_answer(self):
+        request = rag_api.ChatRequest(message="What is an unknown policy?", intents=["other_support"])
+        with patch.object(rag_api, "SECRET", "test-secret"), patch.object(rag, "retrieve", return_value=[]), patch.object(rag_api.llm, "complete") as complete:
+            response = rag_api.chat(request, x_internal_secret="test-secret")
+
+        complete.assert_not_called()
+        self.assertEqual(response["sources"], [])
+        self.assertIn("verified AllRide answer", response["answer"])
 
 
 if __name__ == "__main__":

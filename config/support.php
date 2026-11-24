@@ -44,23 +44,16 @@ function support_intents(string $msg, array $history = []): array
 
     $semantic = support_semantic_intents($msg);
     $fallback = [];
-    if (preg_match('/\b(current (date|time)|date and time|what time|time is it|aaj ki tareekh|tareekh|clock)\b/iu', $m) === 1) $fallback[] = 'datetime';
-    if (preg_match('/\b(my|mera|meri|mere)\b.*\b(booking|bookings|ticket|tickets|reservation|seat|seats|bus)\b|\bbooking (status|id)\b|#\d+/iu', $m) === 1) $fallback[] = 'booking';
-    if (preg_match('/\b(my|mera|meri)\b.*\b(payment|refund|transaction)\b|\b(rejected|declined|failed|deducted|charged|successful|paid)\b/iu', $m) === 1) $fallback[] = 'payment';
-    if (preg_match('/\b(bus|buses|available|schedule|depart|departure|arrive|arrival|timing|tomorrow|today|tonight|kal|aaj|active routes|next service|jana|jana hai)\b/iu', $m) === 1 || count(support_cities($m)) >= 2) $fallback[] = 'schedule';
-    if (preg_match('/\b(price|prices|fare|fares|expensive|costly|dynamic|demand|surge|kiraya|kharcha)\b/iu', $m) === 1) {
-        $fallback[] = 'pricing';
-        if (preg_match('/\b(that|it|same|current|today|this)\b/iu', $m) === 1) $fallback[] = 'schedule';
-    }
-    if (preg_match('/\b(cancel\w*|cancellation)\b/iu', $m) === 1) $fallback[] = 'cancellation';
-    if (preg_match('/\b(baggage|luggage|suitcase|hand bag|handbag|carry[- ]?on|weight limit|extra baggage|boarding terminal|prohibited items|not allowed|illegal items|hazardous|flammable|weapons)\b/iu', $m) === 1) $fallback[] = 'baggage';
 
+    $availabilityQuery = preg_match('/\b(available|availability|next bus|bus timing|buses tomorrow|tomorrow.*bus|tomorrow.*buses|bus.*tomorrow|buses.*tomorrow|kal.*bus|bus.*kal|tommorow.*bus|bus.*tommorow)\b/iu', $m) === 1;
     $out = [];
     foreach (array_merge($semantic, $fallback) as $intent) {
+        if ($intent === 'complaint_report' && $availabilityQuery) continue;
         if (!in_array($intent, $out, true)) $out[] = $intent;
     }
-    $known = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'other_support'];
-    return array_values(array_filter($out, fn($i) => in_array($i, $known, true)));
+    $known = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'complaint_report', 'confirmation', 'complaint_cancellation', 'complaint_details', 'other_support'];
+    $out = array_values(array_filter($out, fn($i) => in_array($i, $known, true)));
+    return $out;
 }
 
 function support_semantic_intents(string $msg): array
@@ -84,7 +77,7 @@ function support_semantic_intents(string $msg): array
     if ($body === false || $code !== 200) return [];
     $decoded = json_decode($body, true);
     if (!is_array($decoded) || !is_array($decoded['intents'] ?? null)) return [];
-    $allowed = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'other_support'];
+    $allowed = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'complaint_report', 'confirmation', 'complaint_cancellation', 'complaint_details', 'other_support'];
     $out = [];
     foreach ($decoded['intents'] as $item) {
         $intent = is_array($item) ? ($item['intent'] ?? null) : null;
@@ -358,7 +351,8 @@ function support_build_facts(PDO $db, int $uid, string $msg, array $intents): ar
             $route_query_failed = true;
         }
     }
-    if ($has('booking') || $has('payment')) $facts['your_bookings'] = support_facts_bookings($db, $uid, $msg);
+    $asks_about_account_booking = preg_match('/\b(my|mera|meri|mere)\b.*\b(booking|ticket|reservation|seat)|\bbooking (status|id)\b|#\d+/iu', $msg) === 1;
+    if (($has('booking') && $asks_about_account_booking) || $has('payment')) $facts['your_bookings'] = support_facts_bookings($db, $uid, $msg);
     if ($has('payment')) $facts['your_payments'] = support_facts_payments($db, $uid);
     if ($has('schedule') || $has('route_search')) {
         $date = support_date_filter(mb_strtolower($msg));

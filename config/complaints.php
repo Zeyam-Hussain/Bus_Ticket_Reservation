@@ -35,7 +35,7 @@ function complaint_is_trigger(string $message): bool
 {
     $m = mb_strtolower(trim($message));
 
-    $policy_only = preg_match('/\b(policy|policies|how (can|do)|tell me|explain|detail|information|know|learn|payment methods|ticket prices|book a ticket)\b/i', $m) === 1;
+    $policy_only = preg_match('/\b(policy|policies|procedure|procedures|how (can|do)|tell me|explain|detail|information|know|learn|payment methods|ticket prices|book a ticket)\b/i', $m) === 1;
     $journey_only = preg_match('/^(islamabad|lahore|karachi|peshawar)(\s+to\s+)(islamabad|lahore|karachi|peshawar)$/iu', trim($message)) === 1;
     if ($policy_only || $journey_only) return false;
 
@@ -46,6 +46,11 @@ function complaint_is_trigger(string $message): bool
         && preg_match('/\b(policy|how long|take|process|explain|tell me)\b/i', $m) !== 1;
 
     return $explicit || $incident || $refund_problem;
+}
+
+function complaint_is_ambiguous(string $message): bool
+{
+    return preg_match('/^\s*(refund|complaint|payment|bus|bad|issue|problem)\s*[.!?]*$/iu', $message) === 1;
 }
 
 function complaint_is_control(string $message): string
@@ -78,26 +83,56 @@ function complaint_extract(string $message): array
 {
     $data = ['categories' => complaint_categories($message)];
     $cities = [];
-    foreach (['Karachi', 'Lahore', 'Islamabad', 'Peshawar'] as $city) {
-        if (preg_match('/\b' . preg_quote($city, '/') . '\b/i', $message)) $cities[] = $city;
+    if (preg_match('/\bsource(?:\s+city|\s+of\s+(?:the\s+)?bus)?\s*(?:is|:|-)?\s*(Karachi|Lahore|Islamabad|Peshawar).*?\bdestination(?:\s+city|\s+of\s+(?:the\s+)?bus)?\s*(?:is|:|-)?\s*(Karachi|Lahore|Islamabad|Peshawar)/iu', $message, $routeMatch)) {
+        $cities = [$routeMatch[1], $routeMatch[2]];
+    } elseif (preg_match('/\b(Karachi|Lahore|Islamabad|Peshawar)\b\s+(?:to|towards|-+)\s+\b(Karachi|Lahore|Islamabad|Peshawar)\b/iu', $message, $routeMatch)) {
+        $cities = [$routeMatch[1], $routeMatch[2]];
+    } else {
+        foreach (['Karachi', 'Lahore', 'Islamabad', 'Peshawar'] as $city) {
+            if (preg_match('/\b' . preg_quote($city, '/') . '\b/i', $message)) $cities[] = $city;
+        }
     }
     if (count($cities) >= 2) {
-        $data['source_city'] = $cities[0];
-        $data['destination_city'] = $cities[1];
+        $data['source_city'] = ucfirst(mb_strtolower($cities[0]));
+        $data['destination_city'] = ucfirst(mb_strtolower($cities[1]));
     }
     if (preg_match('/\b(?:booking|booking id|ticket|reservation)\s*(?:#|id)?\s*([A-Z0-9-]{3,})\b/i', $message, $m)) {
         $data['booking_id_input'] = ctype_digit($m[1]) ? (int) $m[1] : trim($m[1]);
     }
-    if (preg_match('/\b(20\d{2})[-\/](\d{1,2})[-\/](\d{1,2})\b/', $message, $m) &&
+    date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? getenv('APP_TIMEZONE') ?: 'Asia/Karachi');
+    $parsedDate = null;
+    if (preg_match('/\b(20\d{2})[-\/]([01]?\d)[-\/](\d{1,2})\b/', $message, $m) &&
         checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-        $data['incident_date'] = sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
-        $data['travel_date'] = $data['incident_date'];
+        $parsedDate = sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
+    } elseif (preg_match('/\b(\d{1,2})[-\/]([[:alpha:]]{3,9})[-\/](20\d{2}|\d{2})\b/i', $message, $m)) {
+        $months = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'may' => 5, 'jun' => 6,
+            'jul' => 7, 'aug' => 8, 'sep' => 9, 'sept' => 9, 'oct' => 10, 'nov' => 11, 'dec' => 12];
+        $month = $months[strtolower(substr($m[2], 0, 3))] ?? 0;
+        $day = (int) $m[1];
+        $year = (int) $m[3];
+        if ($year < 100) $year += 2000;
+        if ($month && checkdate($month, $day, $year)) {
+            $parsedDate = sprintf('%04d-%02d-%02d', $year, $month, $day);
+        }
+    } elseif (preg_match('/\b(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Sept|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+(20\d{2}|\d{2}))?\b/i', $message, $m)) {
+        $months = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'may' => 5, 'jun' => 6,
+            'jul' => 7, 'aug' => 8, 'sep' => 9, 'sept' => 9, 'oct' => 10, 'nov' => 11, 'dec' => 12];
+        $monthPrefix = strtolower(substr($m[2], 0, 3));
+        $month = $months[$monthPrefix] ?? 0;
+        $day = (int) $m[1];
+        $year = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : (int) date('Y');
+        if ($year < 100) $year += 2000;
+        if ($month && checkdate($month, $day, $year)) {
+            $parsedDate = sprintf('%04d-%02d-%02d', $year, $month, $day);
+        }
     } elseif (preg_match('/\b(yesterday|parson)\b/i', $message)) {
-        $data['incident_date'] = (new DateTimeImmutable('-1 day'))->format('Y-m-d');
-        $data['travel_date'] = $data['incident_date'];
-    } elseif (preg_match('/\b(today|aaj)\b/i', $message)) {
-        $data['incident_date'] = (new DateTimeImmutable('today'))->format('Y-m-d');
-        $data['travel_date'] = $data['incident_date'];
+        $parsedDate = (new DateTimeImmutable('-1 day'))->format('Y-m-d');
+    } elseif (preg_match('/\b(today(?:\s+(?:date|day))?|aaj(?:\s+(?:ki\s+tareekh|date)?)?)\b/i', $message)) {
+        $parsedDate = (new DateTimeImmutable('today'))->format('Y-m-d');
+    }
+    if ($parsedDate !== null) {
+        $data['incident_date'] = $parsedDate;
+        $data['travel_date'] = $parsedDate;
     }
     if (preg_match('/\b(?:at|around|approximately)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i', $message, $m)) {
         $data['incident_time'] = date('H:i:s', strtotime($m[1]));
@@ -210,6 +245,12 @@ function complaint_submit(PDO $db, int $uid, array $draft, string $submissionKey
             'severity' => $existing['severity'], 'status' => $existing['complaint_status']];
     }
     $verification = complaint_verify($db, $uid, $data);
+    if ($verification['status'] !== 'VERIFIED') {
+        return [
+            'ok' => false,
+            'message' => 'The complaint cannot be submitted because the journey details could not be fully verified. Please review the route, date, and booking reference. No complaint was submitted.',
+        ];
+    }
     $match = $verification['matches'][0] ?? [];
     $severity = complaint_severity($data);
     $status = $severity === 'CRITICAL' ? 'ESCALATED' : 'NEW';
@@ -272,13 +313,22 @@ function complaint_submit(PDO $db, int $uid, array $draft, string $submissionKey
     }
 }
 
-function complaint_handle_chat(PDO $db, int $uid, string $message): ?array
+function complaint_handle_chat(PDO $db, int $uid, string $message, array $intents = []): ?array
 {
     $draft = complaint_get_draft($db, $uid);
     $active = $draft['draft_id'] !== null && $draft['state'] !== 'SUBMITTED';
 
     if ($active) {
         $control = complaint_is_control($message);
+
+        $leaveWorkflowIntents = ['payment','pricing','cancellation','baggage','schedule','route_search','booking'];
+        $workflowAnswer = complaint_extract($message);
+        $isJourneyAnswer = isset($workflowAnswer['incident_date']) || isset($workflowAnswer['travel_date'])
+            || isset($workflowAnswer['source_city']) || isset($workflowAnswer['destination_city']);
+        if ($control === 'none' && array_intersect($leaveWorkflowIntents, $intents) && !complaint_is_trigger($message) && !$isJourneyAnswer) {
+            $db->prepare("DELETE FROM complaint_drafts WHERE user_id = :u")->execute([':u' => $uid]);
+            return null;
+        }
         if ($control === 'cancel') {
             $db->prepare("DELETE FROM complaint_drafts WHERE user_id = :u")->execute([':u' => $uid]);
             return ['answer' => 'The complaint submission was cancelled. No complaint was submitted. How else can I help you?', 'escalate' => false, 'intents' => ['complaint']];
@@ -308,7 +358,10 @@ function complaint_handle_chat(PDO $db, int $uid, string $message): ?array
             return ['answer' => $result['message'], 'escalate' => false, 'intents' => ['complaint']];
         }
     } else {
-        if (!complaint_is_trigger($message)) return null;
+        $semanticComplaint = in_array('complaint_report', $intents, true);
+        $liveIntents = ['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage'];
+        if (complaint_is_ambiguous($message) || complaint_is_trigger($message) === false) return null;
+        if (array_intersect($liveIntents, $intents) && !$semanticComplaint) return null;
         $draft['data'] = ['description' => trim($message), 'categories' => complaint_categories($message)];
     }
 
@@ -334,7 +387,14 @@ function complaint_handle_chat(PDO $db, int $uid, string $message): ?array
 
     $missing = complaint_missing_fields($draft['data']);
     $verification = complaint_verify($db, $uid, $draft['data']);
-    $state = $missing ? (empty($draft['data']['description']) ? 'COLLECTING_DESCRIPTION' : 'COLLECTING_MISSING_INFORMATION') : 'READY_FOR_CONFIRMATION';
+    $verified = $verification['status'] === 'VERIFIED';
+    if ($missing) {
+        $state = empty($draft['data']['description']) ? 'COLLECTING_DESCRIPTION' : 'COLLECTING_MISSING_INFORMATION';
+    } elseif (!$verified) {
+        $state = 'COLLECTING_MISSING_INFORMATION';
+    } else {
+        $state = 'READY_FOR_CONFIRMATION';
+    }
     $draft['state'] = $state;
     $draft['verification_status'] = $verification['status'];
 
@@ -350,6 +410,18 @@ function complaint_handle_chat(PDO $db, int $uid, string $message): ?array
     if ($missing) {
         $question = $missing[0];
         return ['answer' => $prefix . 'I am sorry you had this experience. To report it properly, could you please provide ' . $question . '?', 'escalate' => !empty($draft['data']['urgent']), 'intents' => ['complaint']];
+    }
+    if (!$verified) {
+        $correction = $verification['status'] === 'MISMATCH'
+            ? 'the reported route or travel date does not match your confirmed or pending bookings'
+            : ($verification['status'] === 'PARTIALLY_VERIFIED'
+                ? 'multiple journeys match and one booking reference is needed to identify the exact journey'
+                : 'no matching booking was found for this account');
+        return [
+            'answer' => $prefix . "I could not verify this complaint because {$correction}. Please provide the matching booking reference or correct journey details. The complaint has not been submitted.",
+            'escalate' => !empty($draft['data']['urgent']),
+            'intents' => ['complaint'],
+        ];
     }
     return ['answer' => $prefix . complaint_summary($draft['data'], $verification['status']), 'escalate' => !empty($draft['data']['urgent']), 'intents' => ['complaint']];
 }

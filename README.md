@@ -38,6 +38,26 @@ For Gmail, use a Google App Password in `SMTP_PASS` (not your normal account pas
 
 The database schema is loaded automatically when PostgreSQL initializes its data volume for the first time. It includes the application tables, indexes, constraints, and route/revenue views.
 
+## AI support chatbot
+
+AllRide uses a hybrid RAG architecture: semantic intent classification, document retrieval, verified database facts, Gemini primary, Ollama fallback, and strict workflow controls. Gemini does not calculate fares or submit complaints. Complaint handling is gated by explicit incident evidence, authenticated booking verification, duplicate protection, and passenger confirmation before the PostgreSQL-backed workflow can submit it.
+
+The implementation and testing plan is documented in [AI Chatbot Implementation and Testing](docs/AI_CHATBOT_IMPLEMENTATION_AND_TESTING.md). The user-facing architecture is described in [AllRide Support Chat](docs/AI_SUPPORT_CHAT_REPORT.md).
+
+Run chatbot unit tests:
+
+```sh
+docker compose exec -T ai_service python -m unittest discover -s tests -v
+```
+
+Run authenticated chatbot scenario tests with a dedicated test account:
+
+```sh
+CHAT_TEST_EMAIL=test@example.com \
+CHAT_TEST_PASSWORD='TestPassword123!' \
+python3 tests/chatbot_scenarios.py
+```
+
 ## Dynamic pricing
 
 The private FastAPI pricing service is started with Docker Compose and is not

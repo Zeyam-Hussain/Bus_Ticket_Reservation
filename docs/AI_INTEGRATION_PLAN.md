@@ -2,7 +2,9 @@
 
 ## Dynamic-pricing implementation scope
 
-The current implementation work covers **dynamic pricing only**: the internal
+The implemented support chatbot now also uses hybrid RAG: semantic intent routing, retrieved policy passages, verified live database facts, an explicit complaint state machine, Gemini primary, and Ollama fallback. See [AI_CHATBOT_IMPLEMENTATION_AND_TESTING.md](AI_CHATBOT_IMPLEMENTATION_AND_TESTING.md).
+
+The dynamic-pricing implementation covers the internal
 FastAPI pricing service, PostgreSQL fare configuration/quote/audit schema,
 PHP admin and quote APIs, server-authoritative booking/payment fares, and the
 React admin/customer surfaces. The support chatbot and EfficientNet sections

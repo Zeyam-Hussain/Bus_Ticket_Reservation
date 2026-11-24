@@ -46,34 +46,20 @@ try {
     $draft = complaint_get_draft($db, $uid);
     $activeDraft = $draft['draft_id'] !== null && $draft['state'] !== 'SUBMITTED';
 
-    if ($activeDraft) {
-        $db->prepare("DELETE FROM complaint_drafts WHERE user_id = :u")->execute([':u' => $uid]);
-    }
-
-    if (complaint_is_trigger($message)) {
-        $intents = ['other_support'];
-        $ai = support_call_ai([
-            'message' => $message,
-            'history' => $history,
-            'intents' => $intents,
-            'facts' => (object) [],
-            'direct_answer' => null,
-            'escalate' => true,
+    $complaint = complaint_handle_chat($db, $uid, $message, $intents);
+    if ($complaint !== null) {
+        $log = $db->prepare("INSERT INTO support_chat_log (user_id, intents, escalated) VALUES (:u, 'complaint', :e)");
+        $log->execute([':u' => $uid, ':e' => ($complaint['escalate'] ?? false) ? 't' : 'f']);
+        echo json_encode([
+            "status" => "success",
+            "answer" => $complaint['answer'],
+            "sources" => [],
+            "intents" => ["complaint"],
+            "escalate" => (bool) ($complaint['escalate'] ?? false),
+            "submitted" => (bool) ($complaint['submitted'] ?? false),
+            "complaint_reference" => $complaint['reference'] ?? null,
         ]);
-        if ($ai) {
-            $log = $db->prepare("INSERT INTO support_chat_log (user_id, intents, escalated) VALUES (:u, 'complaint_disabled', :e)");
-            $log->execute([':u' => $uid, ':e' => 't']);
-            echo json_encode([
-                "status" => "success",
-                "answer" => $ai['answer'],
-                "sources" => $ai['sources'],
-                "intents" => ["complaint_disabled"],
-                "escalate" => true,
-                "submitted" => false,
-                "complaint_reference" => null,
-            ]);
-            exit();
-        }
+        exit();
     }
 
     $relevant_history = support_relevant_history($history, $message, $intents);

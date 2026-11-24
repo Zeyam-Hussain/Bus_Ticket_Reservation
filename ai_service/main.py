@@ -49,10 +49,12 @@ class PricingRequest(BaseModel):
 
 @app.get("/health")
 def health():
+    import rag
     return {
         "status": "ok",
         "model_loaded": model is not None,
         "model_version": MODEL_VERSION if model is not None else "rule-v1",
+        "rag": rag.embedding_status(),
     }
 
 

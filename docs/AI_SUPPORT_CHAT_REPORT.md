@@ -1,5 +1,7 @@
 # AllRide Support Chat: Implementation and User Request Flow
 
+> Current architecture: hybrid RAG plus semantic intent routing, live database facts, explicit complaint state, Gemini primary, and Ollama fallback. A complete implementation and testing guide is in [AI_CHATBOT_IMPLEMENTATION_AND_TESTING.md](AI_CHATBOT_IMPLEMENTATION_AND_TESTING.md).
+
 ## 1. Overview
 
 The support chat combines three different components:
