@@ -39,7 +39,7 @@ Normal intent is classified semantically in FastAPI using the embedding model an
 - Supported cities
 - Known route names
 
-Detected intents include greeting, general conversation, booking, payment, pricing, route/schedule, baggage, cancellation, complaint, confirmation, cancellation, and unknown.
+Detected intents include greeting, general conversation, AllRide company information and ownership, booking, payment, pricing, route/schedule, baggage, cancellation, complaint, confirmation, cancellation, and unknown.
 
 If semantic classification is unavailable, only a small deterministic fallback is used. It must not submit, verify, or mutate application data.
 

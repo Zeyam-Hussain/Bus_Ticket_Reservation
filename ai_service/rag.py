@@ -262,6 +262,10 @@ _INTENT_PROTOTYPES = {
     ],
     "cancellation": ["Cancel my ticket", "What is the cancellation policy?", "Refund for cancelled booking"],
     "baggage": ["What is the baggage allowance?", "Can I carry 20 kg luggage?", "What items are not allowed?", "Where is the boarding terminal?"],
+    "company_info": [
+        "Who owns AllRide?", "Who is the owner of AllRide?",
+        "Who founded AllRide?", "Tell me about AllRide's owner.",
+    ],
     "complaint_report": ["I want to complain about the driver", "The bus AC was not working", "I was charged twice", "The bus arrived three hours late", "My seat was occupied", "I want to report a problem with my journey"],
     "confirmation": ["Yes submit it", "Confirm the complaint", "Submit this complaint", "Please submit it"],
     "complaint_cancellation": ["Cancel this complaint", "Do not submit it", "No don't submit", "Cancel submission"],
@@ -310,6 +314,12 @@ def classify_intents(query, threshold=None):
         return [{"intent": "cancellation", "confidence": 0.98}]
     if re.fullmatch(r"(i want to complain|i have a complaint|i want to report (an )?issue)", lower):
         return [{"intent": "complaint_report", "confidence": 0.99}]
+
+    if re.search(
+        r"\b(?:who\s+(?:(?:is\s+)?(?:the\s+)?(?:owner|founder|ceo)|(?:owns|founded))|(?:owner|founder|ceo|ownership)\s+of)\b",
+        lower,
+    ):
+        return [{"intent": "company_info", "confidence": 0.99}]
 
     for intent, pattern in _GENERAL_RULES.items():
         if pattern.search(text):

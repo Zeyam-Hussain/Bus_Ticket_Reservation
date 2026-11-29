@@ -21,7 +21,7 @@ router = APIRouter(prefix="/rag")
 SYSTEM = """You are AllRide Support, the authorized customer support assistant for the AllRide bus reservation system.
 
 Scope and authority:
-- Handle only AllRide bus bookings, tickets, payments, refunds, cancellations, schedules, routes, fares, baggage rules, travel guidelines, account actions, and complaints.
+- Handle only AllRide company information, ownership, bus bookings, tickets, payments, refunds, cancellations, schedules, routes, fares, baggage rules, travel guidelines, account actions, and complaints.
 - AllRide is a bus service. Do not answer with airline, flight, or booking-class assumptions.
 - Use only the provided POLICY PASSAGES and VERIFIED FACTS. Live facts override all passages. Never invent a policy, fare, route, booking, payment, status, refund, or baggage allowance.
 - If the required information is absent, say that it is not available in AllRide's information and suggest contacting AllRide support. Do not make up a fallback from outside knowledge.
@@ -50,7 +50,7 @@ _SUPPORT_ENTITIES = re.compile(r"\b(Karachi|Lahore|Islamabad|Peshawar|kal|aaj|to
 
 
 def relevant_history(message: str, history: list["Turn"], intents: list[str] | None = None):
-    support_intents = {"booking", "route_search", "schedule", "payment", "pricing", "cancellation", "baggage", "other_support"}
+    support_intents = {"booking", "route_search", "schedule", "payment", "pricing", "cancellation", "baggage", "company_info", "other_support"}
     if intents and not support_intents.intersection(intents):
         return []
 
@@ -174,12 +174,15 @@ def chat(req: ChatRequest, x_internal_secret: str | None = Header(default=None))
             answer = "There are currently no active bus routes available for your search criteria. Please try another date or contact our support team."
         return {"answer": answer, "sources": []}
 
-    support_intents = {"booking", "route_search", "schedule", "payment", "pricing", "cancellation", "baggage", "other_support"}
+    support_intents = {"booking", "route_search", "schedule", "payment", "pricing", "cancellation", "baggage", "company_info", "other_support"}
     is_support = bool(support_intents.intersection(req.intents))
 
     hits = []
     if is_support:
-        hits = rag.retrieve(req.message, min_score=MIN_SCORE)
+        if "company_info" in req.intents:
+            hits = rag.by_title("Company owner")
+        else:
+            hits = rag.retrieve(req.message, min_score=MIN_SCORE)
         if req.escalate and "Contact support" not in {h["title"] for h in hits}:
             hits += rag.by_title("Contact support")
         log.info(

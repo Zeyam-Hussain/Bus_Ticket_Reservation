@@ -73,7 +73,7 @@ try {
     if (array_intersect(['booking', 'payment'], $intents)) $db_queries[] = 'bookings/payments';
     error_log('Support chat operation intents=' . (implode(',', $intents) ?: 'unknown')
         . ' db=' . (count($db_queries) ? implode(',', $db_queries) : 'none')
-        . ' rag=' . (array_intersect(['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'other_support'], $intents) ? 'eligible' : 'none')
+        . ' rag=' . (array_intersect(['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'company_info', 'other_support'], $intents) ? 'eligible' : 'none')
         . ' history=' . count($relevant_history));
 
     $ai = support_call_ai([

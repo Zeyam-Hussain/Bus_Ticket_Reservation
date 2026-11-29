@@ -1,0 +1,11 @@
+{
+  "name": "zeyam-task4-selenium",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node selenium-tests.js"
+  },
+  "devDependencies": {
+    "selenium-webdriver": "^4.29.0"
+  }
+}

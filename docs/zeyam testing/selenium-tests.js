@@ -1,0 +1,194 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  Builder,
+  By,
+  until,
+} from "selenium-webdriver";
+import chrome from "selenium-webdriver/chrome.js";
+
+const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
+const screenshotDirectory = path.join(currentDirectory, "screenshots");
+const logFile = path.join(currentDirectory, "selenium-test-results.log");
+const baseUrl = process.env.BASE_URL ?? "http://localhost:8080";
+const headless = process.env.HEADLESS === "1";
+const results = [];
+
+await fs.mkdir(screenshotDirectory, { recursive: true });
+await fs.writeFile(
+  logFile,
+  `Selenium WebDriver JavaScript test run\nBase URL: ${baseUrl}\nMode: ${headless ? "headless" : "visible Chrome"}\nStarted: ${new Date().toISOString()}\n\n`,
+);
+
+async function findChromeBinary() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/snap/bin/chromium",
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    try {
+      await fs.access(candidate);
+      return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+const options = new chrome.Options().addArguments(
+  "--window-size=1440,1000",
+  "--disable-dev-shm-usage",
+  "--no-sandbox",
+);
+const chromeBinary = await findChromeBinary();
+if (chromeBinary) {
+  options.setChromeBinaryPath(chromeBinary);
+}
+if (headless) {
+  options.addArguments("--headless=new");
+}
+
+const chromeService = process.env.CHROMEDRIVER
+  ? new chrome.ServiceBuilder(process.env.CHROMEDRIVER)
+  : null;
+
+const driverBuilder = new Builder()
+  .forBrowser("chrome")
+  .setChromeOptions(options);
+if (chromeService) {
+  driverBuilder.setChromeService(chromeService);
+}
+const driver = await driverBuilder.build();
+
+async function saveScreenshot(name) {
+  const image = await driver.takeScreenshot();
+  await fs.writeFile(path.join(screenshotDirectory, name), image, "base64");
+}
+
+async function runCase(id, title, test) {
+  const startedAt = Date.now();
+  try {
+    const details = await test();
+    const elapsedMs = Date.now() - startedAt;
+    results.push({ id, title, status: "PASS", elapsedMs, details });
+  } catch (error) {
+    const elapsedMs = Date.now() - startedAt;
+    const screenshotName = `${id}-failure.png`;
+    await saveScreenshot(screenshotName).catch(() => {});
+    results.push({
+      id,
+      title,
+      status: "FAIL",
+      elapsedMs,
+      details: error.message,
+      screenshot: screenshotName,
+    });
+  }
+}
+
+try {
+  await driver.manage().setTimeouts({ implicit: 0, pageLoad: 20000, script: 10000 });
+
+  await runCase("TC-S01", "Positive signup page interaction", async () => {
+    await driver.get(`${baseUrl}/register`);
+    await driver.wait(
+      until.elementLocated(By.xpath("//h1[normalize-space()='Create Account']")),
+      10000,
+      "Signup page heading did not appear",
+    );
+
+    const email = await driver.wait(
+      until.elementLocated(By.id("email")),
+      5000,
+      "Email field did not appear",
+    );
+    const password = await driver.findElement(By.id("password"));
+    const showPassword = await driver.findElement(
+      By.css("button[aria-label='Show password']"),
+    );
+
+    await email.sendKeys("selenium-check@example.com");
+    await password.sendKeys("SafeTest123!");
+    await showPassword.click();
+    await driver.wait(
+      until.elementIsVisible(password),
+      3000,
+      "Password field stopped being visible",
+    );
+
+    const passwordType = await password.getAttribute("type");
+    if (passwordType !== "text") {
+      throw new Error(`Expected password visibility toggle to set type=text, got ${passwordType}`);
+    }
+
+    await saveScreenshot("TC-S01-signup-positive.png");
+    return "Signup form loaded, fields accepted input, and show-password control worked.";
+  });
+
+  await runCase("TC-S02", "Negative invalid email validation", async () => {
+    await driver.get(`${baseUrl}/register`);
+    await driver.wait(until.elementLocated(By.id("email")), 10000);
+    await driver.findElement(By.id("full_name")).sendKeys("Selenium Test User");
+    await driver.findElement(By.id("email")).sendKeys("invalid-email");
+    await driver.findElement(By.id("phone")).sendKeys("+923001234567");
+    await driver.findElement(By.id("password")).sendKeys("SafeTest123!");
+    await driver.findElement(By.id("confirm_password")).sendKeys("SafeTest123!");
+    await driver.findElement(By.css("button[type='submit']")).click();
+
+    const error = await driver.wait(
+      until.elementLocated(
+        By.xpath("//*[normalize-space()='Please enter a valid email address.']"),
+      ),
+      5000,
+      "Expected invalid-email validation message did not appear",
+    );
+    const message = await error.getText();
+    await saveScreenshot("TC-S02-invalid-email.png");
+    return `Validation displayed: "${message}"`;
+  });
+
+  await runCase("TC-S03", "Negative password minimum-length validation", async () => {
+    await driver.get(`${baseUrl}/register`);
+    await driver.wait(until.elementLocated(By.id("email")), 10000);
+    await driver.findElement(By.id("full_name")).sendKeys("Selenium Test User");
+    await driver.findElement(By.id("email")).sendKeys("selenium-short@example.com");
+    await driver.findElement(By.id("phone")).sendKeys("+923001234567");
+    await driver.findElement(By.id("password")).sendKeys("Test@12");
+    await driver.findElement(By.id("confirm_password")).sendKeys("Test@12");
+    await driver.findElement(By.css("button[type='submit']")).click();
+
+    const expectedMessage =
+      "Password must be at least 8 characters and include uppercase, lowercase, number, and special character.";
+    const error = await driver.wait(
+      until.elementLocated(By.xpath(`//*[normalize-space()='${expectedMessage}']`)),
+      5000,
+      "Expected minimum-password validation message did not appear",
+    );
+    const message = await error.getText();
+    await saveScreenshot("TC-S03-short-password.png");
+    return `Validation displayed: "${message}"`;
+  });
+} finally {
+  await driver.quit();
+}
+
+const summary = results
+  .map(
+    ({ id, title, status, elapsedMs, details, screenshot }) =>
+      `${status} ${id} | ${title} | ${elapsedMs} ms | ${details}${screenshot ? ` | Screenshot: ${screenshot}` : ""}`,
+  )
+  .join("\n");
+const passed = results.filter(({ status }) => status === "PASS").length;
+const failed = results.length - passed;
+const report = `${summary}\n\nResult: ${passed}/${results.length} passed, ${failed} failed.\nFinished: ${new Date().toISOString()}\n`;
+await fs.appendFile(logFile, report);
+console.log(report);
+
+if (failed > 0) {
+  process.exitCode = 1;
+}

@@ -104,7 +104,11 @@ No formal partition or table exists for these cases. They come from experience o
 
 Other guesses considered but not run: SQL characters in the login email field, double click on Pay Now creating two bookings, and booking a bus after its departure time.
 
-## 3. Test Execution
+## 3. Task 3 — Test Execution
+
+### 3.1 Execution Scope and Environment
+
+Task 3 executes at least 12 test cases from Task 1. This report records 16 cases (TC-01 to TC-16), so every Task 1 technique is evidenced. Execution was performed on Ubuntu using Docker Compose, Chrome, and the application at `http://localhost:8080`. Pass means both the actual behavior and the stated expected behavior agree; Fail means the observed behavior exposes a defect.
 
 Order of execution: TC-01 to TC-10, then TC-11, TC-13, TC-12 (TC-13 needs the booking from TC-11, and TC-12 cancels it), then TC-14, TC-15 and finally TC-16 (it locks the login for 15 minutes).
 
@@ -123,7 +127,7 @@ Order of execution: TC-01 to TC-10, then TC-11, TC-13, TC-12 (TC-13 needs the bo
 | TC-11 | State Transition (valid) | Logged in as User1; seat 35 free | Select seat 35, pay | My Bookings shows CONFIRMED | Status CONFIRMED | Pass |
 | TC-12 | State Transition (valid) | TC-11 booking is CONFIRMED | Click Cancel, then OK | Status becomes CANCELLED | "Server error. Please try again." Booking not cancelled | **Fail (DEF-01)** |
 | TC-13 | State Transition (invalid) | Seat 35 is CONFIRMED for User1; logged in as User2 | Try to select seat 35 | Seat cannot be selected | Booked seat is not clickable | Pass |
-| TC-14 | Scenario-Based | User1 registered; free seat available | Steps 1 to 7 of section 2.5 | All steps work and ticket details are correct | All steps worked as expected (layout problem in DEF-04) | Pass |
+| TC-14 | Scenario-Based | User1 registered; free seat available | Steps 1 to 7 of section 2.5 | All steps work and ticket details are correct | Main journey worked, but the boarding pass had overlapping/cut-off text (DEF-04) | **Fail (DEF-04)** |
 | TC-15 | Error Guessing | Logged in; a free seat selected | Card payment, expiry `01/20`, card number `4242 4242 4242 4242`, other dummy data | Payment rejected with expired card message | Payment accepted with expired card date | **Fail (DEF-03)** |
 | TC-16 | Error Guessing | User1 registered | 5 wrong passwords, then the correct password | 6th attempt blocked for 15 minutes | "Too many failed attempts. Please wait 15 minutes." | Pass |
 
@@ -162,7 +166,7 @@ The first picture shows that seat 7 belongs to the logged-in user. The second sh
 - **Expected:** Payment is rejected with an expired card message.
 - **Actual:** Payment accepted with expired card date.
 - **Probable cause:** `SeatSelection.jsx` only checks that the card fields are not empty; the expiry date is not validated.
-- **Note:** Payment in this application is simulated, so no real money is involved. No screenshot was captured for this defect; the result was observed during test execution and is consistent with the source code.
+- **Note:** Payment in this application is simulated, so no real money is involved. The payment-page evidence is shown below under TC-14/TC-15; the expired-date value was entered during execution and the subsequent acceptance established the defect.
 
 ### DEF-04: Boarding pass text is cut off and overlapping (Low)
 
@@ -181,19 +185,15 @@ The first picture shows that seat 7 belongs to the logged-in user. The second sh
 | Boundary Value Analysis | 3 | 3 | 0 |
 | Decision Table | 4 | 3 | 1 |
 | State Transition | 3 | 2 | 1 |
-| Scenario-Based | 1 | 1 | 0 |
+| Scenario-Based | 1 | 0 | 1 |
 | Error Guessing | 2 | 1 | 1 |
-| **Total** | **16** | **13** | **3** |
+| **Total** | **16** | **12** | **4** |
 
-Registration validation and login lockout behaved as expected in the cases run. Booking cancellation is broken (DEF-01), the seat screen does not apply the same-user exception (DEF-02), an expired card date is accepted (DEF-03), and the boarding pass has a layout problem (DEF-04).
+Registration validation and login lockout behaved as expected in the cases run. The main journey is usable, but the boarding pass layout defect makes TC-14 fail its presentation requirement. Booking cancellation is broken (DEF-01), the seat screen does not apply the same-user exception (DEF-02), and an expired card date is accepted (DEF-03).
 
 ## 6. Evidence
 
 Email addresses and visible passwords are blacked out. Files are in `screenshots/`.
-
-## TC-01
-
-![TC-01](screenshots/TC-01.png)
 
 ## TC-02
 
@@ -203,37 +203,9 @@ Email addresses and visible passwords are blacked out. Files are in `screenshots
 
 ![TC-03](screenshots/TC-03.png)
 
-## TC-04
-
-![TC-04](screenshots/TC-04.png)
-
-## TC-05
-
-![TC-05](screenshots/TC-05.png)
-
-## TC-06
-
-![TC-06](screenshots/TC-06.png)
-
-## TC-07
-
-![TC-07](screenshots/TC-07.png)
-
-## TC-09
-
-![TC-09](screenshots/TC-09.png)
-
 ## TC-10
 
 ![TC-10](screenshots/TC-10.png)
-
-## TC-11
-
-![TC-11](screenshots/TC-11.png)
-
-## TC-13
-
-![TC-13](screenshots/TC-13.png)
 
 ## TC-08 (DEF-02)
 
@@ -263,9 +235,35 @@ Email addresses and visible passwords are blacked out. Files are in `screenshots
 
 ![TC-14-8-email](screenshots/TC-14-8-email.png)
 
+## TC-15 (DEF-03 payment evidence)
+
+![TC-14 payment page](screenshots/TC-14-5-payment.png)
+
 ## TC-16
 
 ![TC-16](screenshots/TC-16.png)
+
+## Additional full-page evidence
+
+The following screenshots capture complete pages rather than cropped browser regions:
+
+![Task 3 home page](screenshots/TC-14-1-home-full.png)
+
+![Task 3 registration page](screenshots/TC-01-register-page-full.png)
+
+![Task 3 invalid email](screenshots/TC-02-invalid-email-full.png)
+
+![Task 3 password boundary below minimum](screenshots/TC-04-password-7-full.png)
+
+![Task 3 password boundary at minimum](screenshots/TC-05-password-8-full.png)
+
+![Task 3 password boundary above minimum](screenshots/TC-06-password-9-full.png)
+
+![Task 3 booking page](screenshots/TC-07-TC-09-TC-11-book-page-full.png)
+
+![Task 3 seat-selection page](screenshots/TC-07-TC-09-seat-selection-full.png)
+
+![Task 3 login page](screenshots/TC-login-page-full.png)
 
 ## Test data setup
 

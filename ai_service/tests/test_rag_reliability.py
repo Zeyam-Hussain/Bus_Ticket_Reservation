@@ -73,6 +73,15 @@ class RagReliabilityTests(unittest.TestCase):
                 intents = rag.classify_intents(message)
                 self.assertIn(intents[0]["intent"], {"general_question", "general_conversation"})
 
+    def test_company_owner_questions_are_classified_for_knowledge_retrieval(self):
+        for message in [
+            "Who is the owner of this?",
+            "Who owns AllRide?",
+            "Who founded AllRide?",
+        ]:
+            with self.subTest(message=message):
+                self.assertEqual(rag.classify_intents(message)[0]["intent"], "company_info")
+
     def test_roman_urdu_and_acknowledgements(self):
         cases = {
             "Assalamoalikum, kese ho?": "greeting",
@@ -170,6 +179,21 @@ class RagReliabilityTests(unittest.TestCase):
 
         retrieve.assert_called_once()
         self.assertIn("Cancellation", response["sources"])
+
+    def test_company_info_chat_uses_rag_retrieval(self):
+        request = rag_api.ChatRequest(message="Who is the owner of this?", intents=["company_info"])
+        hit = {
+            "title": "Company owner",
+            "text": "AllRide is owned and run by Abdullah Khan, the Founder and CEO.",
+            "score": 0.9,
+        }
+        with patch.object(rag_api, "SECRET", "test-secret"), patch.object(rag, "by_title", return_value=[hit]) as by_title, patch.object(rag, "retrieve") as retrieve, patch.object(rag_api.llm, "complete", return_value="AllRide is owned by Abdullah Khan.") as complete:
+            response = rag_api.chat(request, x_internal_secret="test-secret")
+
+        by_title.assert_called_once_with("Company owner")
+        retrieve.assert_not_called()
+        complete.assert_called_once()
+        self.assertIn("Company owner", response["sources"])
 
     def test_support_chat_refuses_ungrounded_policy_answer(self):
         request = rag_api.ChatRequest(message="What is an unknown policy?", intents=["other_support"])

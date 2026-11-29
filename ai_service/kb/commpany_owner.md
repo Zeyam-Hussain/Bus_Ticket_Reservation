@@ -1,0 +1,3 @@
+# Company owner
+
+AllRide is owned and run by Abdullah Khan, the Founder and CEO. He started the company in 2024 to make intercity bus travel in Pakistan simple, transparent, and reliable. AllRide operates as AllRide Transport Technologies (Pvt.) Ltd., with its head office in Islamabad and service desks in Karachi, Lahore, and Peshawar. If you have a complaint that our support team could not resolve, you can escalate it to the owner's office at owner@allride.example. Our support team is available Monday to Saturday, 9:00 AM to 8:00 PM, at support@allride.example.

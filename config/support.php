@@ -28,12 +28,15 @@ function support_intents(string $msg, array $history = []): array
     if (preg_match('/^(tell me more|what about that|really|can you help me|i have a question|yaar.*question|mujhe.*question)[?.! ]*$/iu', $m) === 1) return ['clarification'];
 
     if (preg_match('/^(current (date|time)|date and time|what time|time is it|aaj ki tareekh|tareekh|what is the (date|time)).*[?.!]*$/iu', $m) === 1) return ['datetime'];
+    if (preg_match('/\b(?:who\s+(?:(?:is\s+)?(?:the\s+)?(?:owner|founder|ceo)|(?:owns|founded))|(?:owner|founder|ceo|ownership)\s+of)\b/iu', $m) === 1) {
+        return ['company_info'];
+    }
 
     if (preg_match('/\b(all routes|all available routes|available routes|list (all )?(routes|buses)|tell me about (all |the )?(routes|buses)|routes are available|buses are available)\b/iu', $m) === 1) {
         $semantic = support_semantic_intents($msg);
         $out = [];
         foreach (array_merge($semantic, ['route_search', 'schedule']) as $intent) {
-            if (in_array($intent, ['greeting','general_conversation','general_question','thanks','acknowledgement','goodbye','clarification','unknown','datetime','booking','route_search','schedule','payment','pricing','cancellation','baggage','other_support'], true) && !in_array($intent, $out, true)) $out[] = $intent;
+            if (in_array($intent, ['greeting','general_conversation','general_question','thanks','acknowledgement','goodbye','clarification','unknown','datetime','booking','route_search','schedule','payment','pricing','cancellation','baggage','company_info','other_support'], true) && !in_array($intent, $out, true)) $out[] = $intent;
         }
         return $out;
     }
@@ -51,7 +54,7 @@ function support_intents(string $msg, array $history = []): array
         if ($intent === 'complaint_report' && $availabilityQuery) continue;
         if (!in_array($intent, $out, true)) $out[] = $intent;
     }
-    $known = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'complaint_report', 'confirmation', 'complaint_cancellation', 'complaint_details', 'other_support'];
+    $known = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'company_info', 'complaint_report', 'confirmation', 'complaint_cancellation', 'complaint_details', 'other_support'];
     $out = array_values(array_filter($out, fn($i) => in_array($i, $known, true)));
     return $out;
 }
@@ -77,7 +80,7 @@ function support_semantic_intents(string $msg): array
     if ($body === false || $code !== 200) return [];
     $decoded = json_decode($body, true);
     if (!is_array($decoded) || !is_array($decoded['intents'] ?? null)) return [];
-    $allowed = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'complaint_report', 'confirmation', 'complaint_cancellation', 'complaint_details', 'other_support'];
+    $allowed = ['greeting', 'general_conversation', 'general_question', 'thanks', 'acknowledgement', 'goodbye', 'clarification', 'unknown', 'datetime', 'booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'company_info', 'complaint_report', 'confirmation', 'complaint_cancellation', 'complaint_details', 'other_support'];
     $out = [];
     foreach ($decoded['intents'] as $item) {
         $intent = is_array($item) ? ($item['intent'] ?? null) : null;
@@ -146,7 +149,7 @@ function support_direct_answer(string $msg, array $intents): ?string
 
 function support_relevant_history(array $history, string $latest, array $intents): array
 {
-    $support = ['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'other_support'];
+    $support = ['booking', 'route_search', 'schedule', 'payment', 'pricing', 'cancellation', 'baggage', 'company_info', 'other_support'];
     if (!array_intersect($support, $intents)) return [];
 
     $follow_up = preg_match('/\b(fare|fares|price|prices|cost|their|those|them|it|that|same|about|what about|tomorrow|kal|available|buses|timing)\b/iu', $latest) === 1;
