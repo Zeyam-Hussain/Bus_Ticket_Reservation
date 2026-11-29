@@ -11,3 +11,4 @@ ai_service/model.joblib
 ai_service/.fastembed/
 __pycache__/
 *.py[cod]
+*postmen

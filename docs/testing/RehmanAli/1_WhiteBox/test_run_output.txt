@@ -1,0 +1,31 @@
+$ python -m unittest tests.test_relevant_history_whitebox -v   (29 Nov 2026)
+test_TC01_P1_non_support_intent_returns_empty (tests.test_relevant_history_whitebox.BasisPaths.test_TC01_P1_non_support_intent_returns_empty) ... ok
+test_TC02_P2_no_follow_up_term_returns_empty (tests.test_relevant_history_whitebox.BasisPaths.test_TC02_P2_no_follow_up_term_returns_empty) ... ok
+test_TC03_P3_empty_history_loop_zero_times (tests.test_relevant_history_whitebox.BasisPaths.test_TC03_P3_empty_history_loop_zero_times) ... ok
+test_TC04_P4_no_matching_user_turn (tests.test_relevant_history_whitebox.BasisPaths.test_TC04_P4_no_matching_user_turn) ... ok
+test_TC05_P5_user_turn_is_last_returns_only_user (tests.test_relevant_history_whitebox.BasisPaths.test_TC05_P5_user_turn_is_last_returns_only_user) ... ok
+test_TC06_P6_user_turn_followed_by_assistant_returns_pair (tests.test_relevant_history_whitebox.BasisPaths.test_TC06_P6_user_turn_followed_by_assistant_returns_pair) ... ok
+test_TC07_C2_false_support_intent_continues (tests.test_relevant_history_whitebox.ConditionAndMCDC.test_TC07_C2_false_support_intent_continues) ... ok
+test_TC08_C1_false_empty_intent_list_continues (tests.test_relevant_history_whitebox.ConditionAndMCDC.test_TC08_C1_false_empty_intent_list_continues) ... ok
+test_TC09_C6_false_user_turn_without_entity_skipped (tests.test_relevant_history_whitebox.ConditionAndMCDC.test_TC09_C6_false_user_turn_without_entity_skipped) ... ok
+test_TC10_C8_false_next_turn_is_user_not_added (tests.test_relevant_history_whitebox.ConditionAndMCDC.test_TC10_C8_false_next_turn_is_user_not_added) ... ok
+test_TC14_uppercase_follow_up_term (tests.test_relevant_history_whitebox.EdgeCases.test_TC14_uppercase_follow_up_term) ... ok
+test_TC15_entity_must_be_whole_word (tests.test_relevant_history_whitebox.EdgeCases.test_TC15_entity_must_be_whole_word) ... ok
+test_TC11_loop_two_iterations_match_on_second (tests.test_relevant_history_whitebox.LoopTesting.test_TC11_loop_two_iterations_match_on_second) ... ok
+test_TC12_loop_max_six_turns_returns_latest_match (tests.test_relevant_history_whitebox.LoopTesting.test_TC12_loop_max_six_turns_returns_latest_match) ... ok
+test_TC13_loop_full_scan_no_match (tests.test_relevant_history_whitebox.LoopTesting.test_TC13_loop_full_scan_no_match) ... ok
+test_TC16_loop_max_minus_one_five_iterations (tests.test_relevant_history_whitebox.LoopTesting.test_TC16_loop_max_minus_one_five_iterations) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.002s
+
+OK
+
+$ coverage run --branch --include=rag_api.py -m unittest tests.test_relevant_history_whitebox && coverage report -m
+OK
+Name         Stmts   Miss Branch BrPart  Cover   Missing
+--------------------------------------------------------
+rag_api.py     154    101     68      0    28%   77-84, 89-91, 110-251
+--------------------------------------------------------
+TOTAL          154    101     68      0    28%
+(lines 77-251 are other functions in rag_api.py; relevant_history = lines 52-67, 0 missing lines, 0 partial branches)

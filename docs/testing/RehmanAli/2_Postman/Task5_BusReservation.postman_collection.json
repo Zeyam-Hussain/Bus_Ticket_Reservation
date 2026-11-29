@@ -1,0 +1,479 @@
+{
+  "info": {
+    "name": "Task 5 - Bus Reservation API Testing",
+    "description": "GET, POST, PUT, DELETE on Auth + Bus Management APIs. 6 negative cases. Status-code, response-field and response-time assertions. Run in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. POST Login (admin) - positive",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/user/login.php",
+        "description": "Logs in as admin and stores the JWT for the next requests.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "pm.test(\"access_token is a JWT\", () => pm.expect(j.access_token.split(\".\")).to.have.lengthOf(3));",
+              "pm.test(\"refresh_token returned\", () => pm.expect(j.refresh_token).to.be.a(\"string\"));",
+              "pm.test(\"expires_in = 900\", () => pm.expect(j.expires_in).to.eql(900));",
+              "pm.test(\"data.role = admin\", () => pm.expect(j.data.role).to.eql(\"admin\"));",
+              "pm.test(\"data.email matches login\", () => pm.expect(j.data.email).to.eql(pm.environment.get(\"adminEmail\")));",
+              "pm.test(\"password hash not leaked\", () => pm.expect(pm.response.text()).to.not.include(\"password_hash\"));",
+              "pm.collectionVariables.set(\"adminToken\", j.access_token);",
+              "pm.collectionVariables.set(\"regNo\", \"PM-\" + Date.now());"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. POST Login wrong password - NEGATIVE",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/user/login.php",
+        "description": "Wrong password must be rejected with 401 and no token.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"Wrong@Pass123\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = error\", () => pm.expect(j.status).to.eql(\"error\"));",
+              "pm.test(\"message is present\", () => pm.expect(j.message).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"message = Invalid email or password.\", () => pm.expect(j.message).to.eql(\"Invalid email or password.\"));",
+              "pm.test(\"no access_token returned\", () => pm.expect(j).to.not.have.property(\"access_token\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. GET Admin dashboard without token - NEGATIVE",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/admin/dashboard.php",
+        "description": "Protected endpoint called without Authorization header must return 401."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = error\", () => pm.expect(j.status).to.eql(\"error\"));",
+              "pm.test(\"message is present\", () => pm.expect(j.message).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"message mentions authentication\", () => pm.expect(j.message).to.include(\"Authentication required\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. GET All buses - positive",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/buses/getBuses.php",
+        "description": "Lists all buses."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "pm.test(\"data is an array\", () => pm.expect(j.data).to.be.an(\"array\"));",
+              "pm.test(\"total equals data length\", () => pm.expect(j.total).to.eql(j.data.length));",
+              "pm.test(\"each bus has required fields\", () => j.data.forEach(b => pm.expect(b).to.include.all.keys(\"bus_id\", \"bus_type\", \"registration_number\", \"total_capacity\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. POST Create bus - positive",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/create_bus.php",
+        "description": "Admin creates a bus; bus_id is saved for PUT/DELETE.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bus_type\": \"AC Standard\",\n  \"registration_number\": \"{{regNo}}\",\n  \"total_capacity\": 40\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "pm.test(\"message = Bus created successfully.\", () => pm.expect(j.message).to.eql(\"Bus created successfully.\"));",
+              "pm.test(\"bus_id is a positive number\", () => pm.expect(Number(j.bus_id)).to.be.above(0));",
+              "pm.collectionVariables.set(\"busId\", j.bus_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. POST Create bus duplicate registration - NEGATIVE",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/create_bus.php",
+        "description": "Same registration number again must be rejected with 409 Conflict.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bus_type\": \"AC Standard\",\n  \"registration_number\": \"{{regNo}}\",\n  \"total_capacity\": 40\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = error\", () => pm.expect(j.status).to.eql(\"error\"));",
+              "pm.test(\"message is present\", () => pm.expect(j.message).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"message mentions already exists\", () => pm.expect(j.message).to.include(\"already exists\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. POST Create bus missing fields - NEGATIVE",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/create_bus.php",
+        "description": "Missing required fields must return 400.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bus_type\": \"AC Standard\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = error\", () => pm.expect(j.status).to.eql(\"error\"));",
+              "pm.test(\"message is present\", () => pm.expect(j.message).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"message lists required fields\", () => pm.expect(j.message).to.eql(\"bus_type, registration_number, and total_capacity are required.\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. PUT Update bus - positive",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/update_bus.php",
+        "description": "Updates the bus created in step 5.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bus_id\": {{busId}},\n  \"bus_type\": \"Business Class\",\n  \"registration_number\": \"{{regNo}}-U\",\n  \"total_capacity\": 45\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "pm.test(\"message = Bus updated successfully.\", () => pm.expect(j.message).to.eql(\"Bus updated successfully.\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. PUT Update bus without bus_id - NEGATIVE",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/update_bus.php",
+        "description": "PUT without bus_id must return 400.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bus_type\": \"Economy\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = error\", () => pm.expect(j.status).to.eql(\"error\"));",
+              "pm.test(\"message is present\", () => pm.expect(j.message).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"message = bus_id is required.\", () => pm.expect(j.message).to.eql(\"bus_id is required.\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. GET Verify bus was updated",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/buses/getBuses.php",
+        "description": "Confirms the PUT changes are saved."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "const bus = j.data.find(b => String(b.bus_id) === String(pm.collectionVariables.get(\"busId\")));",
+              "pm.test(\"updated bus exists\", () => pm.expect(bus).to.be.an(\"object\"));",
+              "pm.test(\"bus_type = Business Class\", () => pm.expect(bus.bus_type).to.eql(\"Business Class\"));",
+              "pm.test(\"total_capacity = 45\", () => pm.expect(Number(bus.total_capacity)).to.eql(45));",
+              "pm.test(\"registration_number updated\", () => pm.expect(bus.registration_number).to.eql(pm.collectionVariables.get(\"regNo\") + \"-U\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. DELETE Bus without bus_id - NEGATIVE",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/delete_bus.php",
+        "description": "DELETE without bus_id must return 400.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = error\", () => pm.expect(j.status).to.eql(\"error\"));",
+              "pm.test(\"message is present\", () => pm.expect(j.message).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"message = bus_id is required.\", () => pm.expect(j.message).to.eql(\"bus_id is required.\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. DELETE Bus - positive",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/buses/delete_bus.php",
+        "description": "Deletes the test bus (cleans up test data).",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bus_id\": {{busId}},\n  \"admin_password\": \"{{adminPassword}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "pm.test(\"message confirms deletion\", () => pm.expect(j.message).to.include(\"deleted successfully\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13. GET Verify bus was deleted",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/buses/getBuses.php",
+        "description": "Confirms the deleted bus is no longer listed."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+              "pm.test(\"Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\"));",
+              "const j = pm.response.json();",
+              "pm.test(\"status field = success\", () => pm.expect(j.status).to.eql(\"success\"));",
+              "pm.test(\"deleted bus not in list\", () => pm.expect(j.data.map(b => String(b.bus_id))).to.not.include(String(pm.collectionVariables.get(\"busId\"))));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "busId",
+      "value": ""
+    },
+    {
+      "key": "regNo",
+      "value": ""
+    }
+  ]
+}
