@@ -13,6 +13,8 @@ const screenshotDirectory = path.join(currentDirectory, "screenshots");
 const logFile = path.join(currentDirectory, "selenium-test-results.log");
 const baseUrl = process.env.BASE_URL ?? "http://localhost:8080";
 const headless = process.env.HEADLESS === "1";
+// Keep visible runs slow enough to follow; override with VISUAL_DELAY_MS=0 if needed.
+const visualDelayMs = Number(process.env.VISUAL_DELAY_MS ?? 1200);
 const results = [];
 
 await fs.mkdir(screenshotDirectory, { recursive: true });
@@ -70,6 +72,12 @@ async function saveScreenshot(name) {
   await fs.writeFile(path.join(screenshotDirectory, name), image, "base64");
 }
 
+async function pauseForVisualCheck() {
+  if (visualDelayMs > 0) {
+    await driver.sleep(visualDelayMs);
+  }
+}
+
 async function runCase(id, title, test) {
   const startedAt = Date.now();
   try {
@@ -101,6 +109,7 @@ try {
       10000,
       "Signup page heading did not appear",
     );
+    await pauseForVisualCheck();
 
     const email = await driver.wait(
       until.elementLocated(By.id("email")),
@@ -114,6 +123,7 @@ try {
 
     await email.sendKeys("selenium-check@example.com");
     await password.sendKeys("SafeTest123!");
+    await pauseForVisualCheck();
     await showPassword.click();
     await driver.wait(
       until.elementIsVisible(password),
@@ -125,6 +135,7 @@ try {
     if (passwordType !== "text") {
       throw new Error(`Expected password visibility toggle to set type=text, got ${passwordType}`);
     }
+    await pauseForVisualCheck();
 
     await saveScreenshot("TC-S01-signup-positive.png");
     return "Signup form loaded, fields accepted input, and show-password control worked.";
@@ -133,11 +144,13 @@ try {
   await runCase("TC-S02", "Negative invalid email validation", async () => {
     await driver.get(`${baseUrl}/register`);
     await driver.wait(until.elementLocated(By.id("email")), 10000);
+    await pauseForVisualCheck();
     await driver.findElement(By.id("full_name")).sendKeys("Selenium Test User");
     await driver.findElement(By.id("email")).sendKeys("invalid-email");
     await driver.findElement(By.id("phone")).sendKeys("+923001234567");
     await driver.findElement(By.id("password")).sendKeys("SafeTest123!");
     await driver.findElement(By.id("confirm_password")).sendKeys("SafeTest123!");
+    await pauseForVisualCheck();
     await driver.findElement(By.css("button[type='submit']")).click();
 
     const error = await driver.wait(
@@ -148,6 +161,7 @@ try {
       "Expected invalid-email validation message did not appear",
     );
     const message = await error.getText();
+    await pauseForVisualCheck();
     await saveScreenshot("TC-S02-invalid-email.png");
     return `Validation displayed: "${message}"`;
   });
@@ -155,11 +169,13 @@ try {
   await runCase("TC-S03", "Negative password minimum-length validation", async () => {
     await driver.get(`${baseUrl}/register`);
     await driver.wait(until.elementLocated(By.id("email")), 10000);
+    await pauseForVisualCheck();
     await driver.findElement(By.id("full_name")).sendKeys("Selenium Test User");
     await driver.findElement(By.id("email")).sendKeys("selenium-short@example.com");
     await driver.findElement(By.id("phone")).sendKeys("+923001234567");
     await driver.findElement(By.id("password")).sendKeys("Test@12");
     await driver.findElement(By.id("confirm_password")).sendKeys("Test@12");
+    await pauseForVisualCheck();
     await driver.findElement(By.css("button[type='submit']")).click();
 
     const expectedMessage =
@@ -170,6 +186,7 @@ try {
       "Expected minimum-password validation message did not appear",
     );
     const message = await error.getText();
+    await pauseForVisualCheck();
     await saveScreenshot("TC-S03-short-password.png");
     return `Validation displayed: "${message}"`;
   });
