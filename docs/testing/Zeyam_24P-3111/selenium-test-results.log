@@ -1,11 +1,11 @@
 Selenium WebDriver JavaScript test run
 Base URL: http://localhost:8080
 Mode: visible Chrome
-Started: 2026-11-29T18:40:29.370Z
+Started: 2026-12-02T18:03:26.944Z
 
-PASS TC-S01 | Positive signup page interaction | 5429 ms | Signup form loaded, fields accepted input, and show-password control worked.
-PASS TC-S02 | Negative invalid email validation | 4603 ms | Validation displayed: "Please enter a valid email address."
-PASS TC-S03 | Negative password minimum-length validation | 4473 ms | Validation displayed: "Password must be at least 8 characters and include uppercase, lowercase, number, and special character."
+PASS TC-S01 | Positive signup request opens OTP verification | 27963 ms | Valid signup request for zeyamhussain@gmail.com opened the OTP verification screen with 6 inputs.
+PASS TC-S02 | Negative invalid email validation | 16467 ms | Validation displayed: "Please enter a valid email address."
+PASS TC-S03 | Negative password minimum-length validation | 16402 ms | Validation displayed: "Password must be at least 8 characters and include uppercase, lowercase, number, and special character."
 
 Result: 3/3 passed, 0 failed.
-Finished: 2026-11-29T18:40:44.889Z
+Finished: 2026-12-02T18:04:30.070Z

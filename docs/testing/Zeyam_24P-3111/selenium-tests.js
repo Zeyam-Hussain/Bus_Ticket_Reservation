@@ -14,7 +14,7 @@ const logFile = path.join(currentDirectory, "selenium-test-results.log");
 const baseUrl = process.env.BASE_URL ?? "http://localhost:8080";
 const headless = process.env.HEADLESS === "1";
 // Keep visible runs slow enough to follow; override with VISUAL_DELAY_MS=0 if needed.
-const visualDelayMs = Number(process.env.VISUAL_DELAY_MS ?? 1200);
+const visualDelayMs = Number(process.env.VISUAL_DELAY_MS ?? 5000);
 const results = [];
 
 await fs.mkdir(screenshotDirectory, { recursive: true });
@@ -102,7 +102,7 @@ async function runCase(id, title, test) {
 try {
   await driver.manage().setTimeouts({ implicit: 0, pageLoad: 20000, script: 10000 });
 
-  await runCase("TC-S01", "Positive signup page interaction", async () => {
+  await runCase("TC-S01", "Positive signup request opens OTP verification", async () => {
     await driver.get(`${baseUrl}/register`);
     await driver.wait(
       until.elementLocated(By.xpath("//h1[normalize-space()='Create Account']")),
@@ -120,9 +120,13 @@ try {
     const showPassword = await driver.findElement(
       By.css("button[aria-label='Show password']"),
     );
+    const emailAddress = `zeyamhussain@gmail.com`;
 
-    await email.sendKeys("selenium-check@example.com");
-    await password.sendKeys("SafeTest123!");
+    await driver.findElement(By.id("full_name")).sendKeys("Zeyam Hussain");
+    await email.sendKeys(emailAddress);
+    await driver.findElement(By.id("phone")).sendKeys("+923001234567");
+    await password.sendKeys("Fast123@");
+    await driver.findElement(By.id("confirm_password")).sendKeys("Fast123@");
     await pauseForVisualCheck();
     await showPassword.click();
     await driver.wait(
@@ -137,19 +141,44 @@ try {
     }
     await pauseForVisualCheck();
 
-    await saveScreenshot("TC-S01-signup-positive.png");
-    return "Signup form loaded, fields accepted input, and show-password control worked.";
+    await driver.findElement(By.css("button[type='submit']")).click();
+    await driver.wait(
+      until.urlContains("/verify-otp"),
+      40000,
+      "Valid signup did not navigate to OTP verification",
+    );
+    await driver.wait(
+      until.elementLocated(By.xpath("//h1[normalize-space()='Verify Your Email']")),
+      10000,
+      "OTP verification heading did not appear",
+    );
+
+    const otpInputs = await driver.findElements(
+      By.css("input[autocomplete='one-time-code']"),
+    );
+    if (otpInputs.length !== 6) {
+      throw new Error(`Expected 6 OTP inputs, found ${otpInputs.length}`);
+    }
+
+    const verificationPage = await driver.findElement(By.css("body")).getText();
+    if (!verificationPage.includes(emailAddress)) {
+      throw new Error("OTP verification page did not display the signup email address");
+    }
+
+    await pauseForVisualCheck();
+    await saveScreenshot("TC-S01-signup-otp.png");
+    return `Valid signup request for ${emailAddress} opened the OTP verification screen with 6 inputs.`;
   });
 
   await runCase("TC-S02", "Negative invalid email validation", async () => {
     await driver.get(`${baseUrl}/register`);
     await driver.wait(until.elementLocated(By.id("email")), 10000);
     await pauseForVisualCheck();
-    await driver.findElement(By.id("full_name")).sendKeys("Selenium Test User");
-    await driver.findElement(By.id("email")).sendKeys("invalid-email");
+    await driver.findElement(By.id("full_name")).sendKeys("Zeyam Hussain");
+    await driver.findElement(By.id("email")).sendKeys("zeyamhussain");
     await driver.findElement(By.id("phone")).sendKeys("+923001234567");
-    await driver.findElement(By.id("password")).sendKeys("SafeTest123!");
-    await driver.findElement(By.id("confirm_password")).sendKeys("SafeTest123!");
+    await driver.findElement(By.id("password")).sendKeys("Fast123@");
+    await driver.findElement(By.id("confirm_password")).sendKeys("Fast123@");
     await pauseForVisualCheck();
     await driver.findElement(By.css("button[type='submit']")).click();
 
@@ -170,11 +199,11 @@ try {
     await driver.get(`${baseUrl}/register`);
     await driver.wait(until.elementLocated(By.id("email")), 10000);
     await pauseForVisualCheck();
-    await driver.findElement(By.id("full_name")).sendKeys("Selenium Test User");
-    await driver.findElement(By.id("email")).sendKeys("selenium-short@example.com");
+    await driver.findElement(By.id("full_name")).sendKeys("Zeyam Hussain");
+    await driver.findElement(By.id("email")).sendKeys("zeyamhussain610@gmail.com");
     await driver.findElement(By.id("phone")).sendKeys("+923001234567");
-    await driver.findElement(By.id("password")).sendKeys("Test@12");
-    await driver.findElement(By.id("confirm_password")).sendKeys("Test@12");
+    await driver.findElement(By.id("password")).sendKeys("Fast123");
+    await driver.findElement(By.id("confirm_password")).sendKeys("Fast123");
     await pauseForVisualCheck();
     await driver.findElement(By.css("button[type='submit']")).click();
 
